@@ -108,9 +108,9 @@ class TagCompressorTest {
         val rows = db.tagSummaryDao().allOf("t1")
         assertEquals(1, rows.size)
         assertEquals(1, rows.single().level)
-        // 只取用户消息：m1 是 assistant，不该进来源
+        // user + assistant 都进来源：结论与代码在助手那边
         val refs = rows.single().sourceRefs
-        assertEquals("refs 实际是: " + refs, """["msg:m0","msg:m2"]""", refs)
+        assertEquals("refs 实际是: " + refs, """["msg:m0","msg:m1","msg:m2"]""", refs)
         val tag = db.tagDao().byId("t1")!!
         assertEquals("summary 实际是: " + tag.summary, "技术栈 Kotlin，团队熟", tag.summary)
         assertEquals(1, tag.currentLevel)
