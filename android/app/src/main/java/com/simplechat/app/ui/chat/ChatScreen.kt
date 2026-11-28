@@ -1706,6 +1706,8 @@ fun ChatScreen(
                     onOpenThinkingPanel = { openPanel(InputPanelState.THINKING) },
                     settingsPanelOpen = panel == InputPanelState.SETTINGS,
                     onOpenSettingsPanel = { openPanel(InputPanelState.SETTINGS) },
+                    butlerId = vm.settings.butlerId,
+                    onPickButler = { vm.setButlerId(it) },
                     streaming = vm.isStreaming,
                     onSend = { if (imageMode) submitImage(imageFieldState.text.toString()) else submitComposer() },
                     onStop = { vm.stop() },

@@ -792,6 +792,16 @@ class ChatViewModel(
 
     // ── 设置 ──────────────────────────────────────────────
 
+    /** 切换管家：语义 / 关键词 / 关闭。下一轮生效，当前这轮不打断。 */
+    fun setButlerId(id: String) {
+        viewModelScope.launch {
+            runCatching { settingsStore.setButlerId(id) }
+            if (BuildConfig.DEBUG) {
+                com.simplechat.app.hook.UsageLog.record("butler:set id=" + id)
+            }
+        }
+    }
+
     fun updateSettings(next: ConversationSettings) {
         val previous = settings
         val profileId = stored.activeApiProfileId

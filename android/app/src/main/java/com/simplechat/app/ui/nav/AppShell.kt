@@ -2,7 +2,6 @@ package com.simplechat.app.ui.nav
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,26 +9,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,22 +38,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.App
 import com.simplechat.app.ui.RootScreen
-import com.simplechat.app.ui.nav.IconVariant
+import com.simplechat.app.ui.common.AppIcons
+import kotlinx.coroutines.launch
 
 /**
- * 三个 tab 的外壳。聊天页仍是原来那一整套（不动），
- * 记忆与设置先给骨架，等有内容再往里填。
+ * 三个页面的外壳：抽屉切换，不用底部导航。
  *
- * 为什么不用 Navigation 组件：只有三个平级页面，没有深链、没有回退栈语义，
- * 一个 `rememberSaveable` 的枚举就够了。
+ * 为什么从底栏改成抽屉：聊天页的输入框占着底部整条，底栏在键盘弹起时
+ * 会和它抢空间；抽屉从侧边滑出，任何时候都不占版面。
  */
 enum class HomeTab { CHAT, MEMORY, SETTINGS }
-
-/**
- * 聊天页不显示底栏：输入框、发送按钮都在底部，再加一条会抢空间。
- * 抽成函数是为了能直接断言（Compose 层在 JVM 里跑不起来）。
- */
-fun showBottomBar(tab: HomeTab): Boolean = tab != HomeTab.CHAT
 
 @Composable
 fun AppShell() {
@@ -61,153 +55,101 @@ fun AppShell() {
     val container = (context.applicationContext as App).container
     val settings by container.settingsStore.flow.collectAsStateWithLifecycle(initialValue = null)
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize().background(NavPalette.background())) {
-        Box(Modifier.weight(1f)) {
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet {
+                Spacer(Modifier.height(48.dp))
+                DrawerItem("对话", tab == HomeTab.CHAT) {
+                    tab = HomeTab.CHAT
+                    scope.launch { drawer.close() }
+                }
+                DrawerItem("记忆", tab == HomeTab.MEMORY) {
+                    tab = HomeTab.MEMORY
+                    scope.launch { drawer.close() }
+                }
+                DrawerItem("设置", tab == HomeTab.SETTINGS) {
+                    tab = HomeTab.SETTINGS
+                    scope.launch { drawer.close() }
+                }
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxSize().background(NavPalette.background())) {
             when (tab) {
                 HomeTab.CHAT -> Box(Modifier.fillMaxSize()) {
                     RootScreen()
-                    // 聊天页不占底栏：输入框本来就在底部，再多一条会和它抢空间
-                    ChatTabHandle(onOpen = { tab = it })
+                    // 聊天页占满屏，靠左上角 ☰ 拉抽屉
+                    DrawerHandle { scope.launch { drawer.open() } }
                 }
-                HomeTab.MEMORY -> MemoryHomeScreen(IconVariant.of(settings?.iconVariant))
-                HomeTab.SETTINGS -> SettingsHomeScreen()
+                HomeTab.MEMORY -> MemoryHomeScreen(
+                    variant = IconVariant.of(settings?.iconVariant),
+                    onMenu = { scope.launch { drawer.open() } },
+                )
+                HomeTab.SETTINGS -> SettingsHomeScreen(
+                    onMenu = { scope.launch { drawer.open() } },
+                )
             }
         }
-        if (showBottomBar(tab)) {
-            BottomBar(
-                current = tab,
-                variant = IconVariant.of(settings?.iconVariant),
-                onSelect = { tab = it },
-            )
-        }
     }
 }
 
 @Composable
-private fun BottomBar(
-    current: HomeTab,
-    variant: IconVariant,
-    onSelect: (HomeTab) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(NavPalette.secondary())
-            .navigationBarsPadding()
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NavItem("对话", current == HomeTab.CHAT, {
-            Icon(
-                imageVector = Icons.Outlined.ChatBubbleOutline,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = NavPalette.tint(current == HomeTab.CHAT),
-            )
-        }, onClick = { onSelect(HomeTab.CHAT) })
-
-        NavItem("记忆", current == HomeTab.MEMORY, {
-            VariantIcon(
-                variant = variant,
-                modifier = Modifier.size(24.dp),
-                tint = NavPalette.tint(current == HomeTab.MEMORY),
-            )
-        }, onClick = { onSelect(HomeTab.MEMORY) })
-
-        NavItem("设置", current == HomeTab.SETTINGS, {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = NavPalette.tint(current == HomeTab.SETTINGS),
-            )
-        }, onClick = { onSelect(HomeTab.SETTINGS) })
-    }
+private fun DrawerItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        label = { Text(label, fontSize = NavType.body) },
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+    )
 }
 
+/** 左上角的 ☰：三屏共用，位置固定，避免每屏各画一套。 */
 @Composable
-private fun NavItem(
-    label: String,
-    selected: Boolean,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        icon()
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = NavType.caption,
-            color = NavPalette.tint(selected),
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        )
-    }
-}
-
-/**
- * 聊天页里的入口：左下角一个小胶囊，点开选记忆 / 设置。
- *
- * 放左下不放右上：右上角是聊天页自己的菜单区，压上去会挡到重新生成。
- */
-@Composable
-private fun ChatTabHandle(onOpen: (HomeTab) -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().padding(start = 12.dp, bottom = 96.dp), Alignment.BottomStart) {
-        Text(
-            text = "≡",
-            fontSize = 18.sp,
-            color = NavPalette.secondaryText(),
+private fun DrawerHandle(onOpen: () -> Unit) {
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = 8.dp, top = 4.dp)) {
+        Icon(
+            imageVector = AppIcons.Menu,
+            contentDescription = "菜单",
+            tint = NavPalette.secondaryText(),
             modifier = Modifier
-                .background(NavPalette.secondary(), RoundedCornerShape(12.dp))
-                .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpen)
+                .padding(8.dp),
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("记忆", fontSize = NavType.detail) },
-                onClick = { expanded = false; onOpen(HomeTab.MEMORY) },
-            )
-            DropdownMenuItem(
-                text = { Text("设置", fontSize = NavType.detail) },
-                onClick = { expanded = false; onOpen(HomeTab.SETTINGS) },
-            )
-        }
     }
 }
 
-/** 记忆 tab 的空状态：图标 + 一句话，没有别的。 */
+/** 记忆页的空状态：图标 + 一句话。 */
 @Composable
-private fun MemoryHomeScreen(variant: IconVariant) {
-    Box(
-        Modifier.fillMaxSize().background(NavPalette.background()).statusBarsPadding(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            VariantIcon(
-                variant = variant,
-                modifier = Modifier.size(48.dp),
-                tint = NavPalette.tertiaryText(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "还没有记忆，聊几句就有",
-                fontSize = NavType.body,
-                color = NavPalette.secondaryText(),
-            )
+private fun MemoryHomeScreen(variant: IconVariant, onMenu: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(NavPalette.background())) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                VariantIcon(
+                    variant = variant,
+                    modifier = Modifier.size(48.dp),
+                    tint = NavPalette.tertiaryText(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "还没有记忆，聊几句就有",
+                    fontSize = NavType.body,
+                    color = NavPalette.secondaryText(),
+                )
+            }
         }
+        DrawerHandle(onOpen = onMenu)
     }
 }
 
-/** 设置 tab 的骨架：四项，点了进空白页。 */
+/** 设置页的骨架：四项，点了进空白页。 */
 @Composable
-private fun SettingsHomeScreen() {
+private fun SettingsHomeScreen(onMenu: () -> Unit) {
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val items = listOf("管家", "模块", "角色卡", "关于")
     Box(Modifier.fillMaxSize().background(NavPalette.background())) {
@@ -237,7 +179,7 @@ private fun SettingsHomeScreen() {
                 }
             }
         }
-        opened?.let { title ->
+        if (opened != null) {
             // 空白页：先占位，内容后面做
             Box(
                 Modifier
@@ -247,17 +189,18 @@ private fun SettingsHomeScreen() {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = title + "（待做）",
+                    text = opened + "（待做）",
                     fontSize = NavType.body,
                     color = NavPalette.secondaryText(),
                 )
             }
         }
+        DrawerHandle(onOpen = onMenu)
     }
 }
 
 /**
- * 新骨架用的配色：按设计稿的十六进制值。
+ * 新骨架的配色：按设计稿的十六进制值。
  *
  * 不复用主题里的 `TextPrimary*`（那是「正文色 × alpha」体系）——
  * 这三屏是全新的、还没接壁纸与主题色，先按绝对值来，等接上主题再统一。
@@ -294,8 +237,6 @@ internal object NavPalette {
     @Composable fun primaryText(): Color = colors().primaryText
     @Composable fun secondaryText(): Color = colors().secondaryText
     @Composable fun tertiaryText(): Color = colors().secondaryText.copy(alpha = 0.6f)
-    @Composable fun tint(selected: Boolean): Color =
-        colors().let { if (selected) it.accent else it.secondaryText }
 
     private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 }

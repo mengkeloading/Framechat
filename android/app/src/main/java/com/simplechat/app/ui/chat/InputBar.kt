@@ -21,6 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +113,9 @@ internal fun InputBar(
     onOpenThinkingPanel: () -> Unit,
     settingsPanelOpen: Boolean,
     onOpenSettingsPanel: () -> Unit,
+    /** 当前管家：semantic / keyword / none。 */
+    butlerId: String = "semantic",
+    onPickButler: (String) -> Unit = {},
     streaming: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -392,6 +401,9 @@ internal fun InputBar(
                         // 第二行全部按钮**同高**；纯图标一律正圆，只有「图标 + 箭头」用胶囊。
                         // 之前 ⚙ 是 padding 撑出来的椭圆，和 ⊕ / ↑ 的圆并排就很毛糙。
 
+                        // ── 管家 ───────────────────────────────
+                        ButlerButton(butlerId = butlerId, onPick = onPickButler)
+
                         // ── 对话设置 ─────────────────────────────
                         // 与右侧思考入口同一套样式：灰图标 + 描边；展开时换品牌色底
                         IconCircleButton(
@@ -494,6 +506,67 @@ private val RowButtonSize = 32.dp
  * 两者独立，因为「面板打开」和「思考已开启」是两件事。
  */
 @Composable
+/**
+ * 管家切换：语义 / 关键词 / 关闭。
+ *
+ * 图标跟着状态走，而不是固定一个 —— 用户看一眼就知道现在是哪种路由在起作用。
+ */
+@Composable
+private fun ButlerButton(butlerId: String, onPick: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconCircleButton(
+            icon = when (butlerId) {
+                "semantic" -> ButlerIcons.Semantic
+                "keyword" -> ButlerIcons.Keyword
+                else -> ButlerIcons.Off
+            },
+            contentDescription = "管家",
+            onClick = { expanded = true },
+            size = ButlerButtonSize,
+            iconSize = 20.dp,
+            tint = MaterialTheme.colorScheme.onSurface,
+            outlined = true,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ButlerOption("语义（推荐）", butlerId == "semantic") {
+                expanded = false; onPick("semantic")
+            }
+            ButlerOption("关键词", butlerId == "keyword") {
+                expanded = false; onPick("keyword")
+            }
+            ButlerOption("关闭", butlerId == "none") {
+                expanded = false; onPick("none")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ButlerOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+        },
+        trailingIcon = if (selected) {
+            { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+        } else {
+            null
+        },
+        onClick = onClick,
+    )
+}
+
+/** 40dp 正圆，和发送键同一档。 */
+private val ButlerButtonSize = 40.dp
+
+/** 三个管家图标：语义=大脑、关键词=标签、关闭=禁止。 */
+private object ButlerIcons {
+    val Semantic: ImageVector = Icons.Outlined.Psychology
+    val Keyword: ImageVector = Icons.Outlined.Sell
+    val Off: ImageVector = Icons.Outlined.Block
+}
+
 private fun ThinkingToggle(
     enabled: Boolean,
     expanded: Boolean,
