@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
 import com.simplechat.app.R
@@ -497,16 +498,6 @@ private const val ExpandAtVisualLines = 4
 private val RowButtonSize = 32.dp
 
 /**
- * 思考档位入口。
- *
- * 只留**图标 + 箭头**，不带文字 —— 输入栏第二行本来就窄，
- * 图标（Bubble/Brain）已足够表意，箭头单独承担"可展开"的提示。
- *
- * [enabled] 表示思考已开启；[expanded] 表示面板正在展开 ——
- * 两者独立，因为「面板打开」和「思考已开启」是两件事。
- */
-@Composable
-/**
  * 管家切换：语义 / 关键词 / 关闭。
  *
  * 图标跟着状态走，而不是固定一个 —— 用户看一眼就知道现在是哪种路由在起作用。
@@ -545,9 +536,7 @@ private fun ButlerButton(butlerId: String, onPick: (String) -> Unit) {
 @Composable
 private fun ButlerOption(label: String, selected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = {
-            Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-        },
+        text = { Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface) },
         trailingIcon = if (selected) {
             { Icon(AppIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
         } else {
@@ -567,6 +556,16 @@ private object ButlerIcons {
     val Off: ImageVector = Icons.Outlined.Block
 }
 
+/**
+ * 思考档位入口。
+ *
+ * 只留**图标 + 箭头**，不带文字 —— 输入栏第二行本来就窄，
+ * 图标（Bubble/Brain）已足够表意，箭头单独承担"可展开"的提示。
+ *
+ * [enabled] 表示思考已开启；[expanded] 表示面板正在展开 ——
+ * 两者独立，因为「面板打开」和「思考已开启」是两件事。
+ */
+@Composable
 private fun ThinkingToggle(
     enabled: Boolean,
     expanded: Boolean,

@@ -792,6 +792,9 @@ class ChatViewModel(
 
     // ── 设置 ──────────────────────────────────────────────
 
+    /** 当前管家 id，供输入栏显示对应图标。 */
+    val butlerId: String get() = stored.butlerId
+
     /** 切换管家：语义 / 关键词 / 关闭。下一轮生效，当前这轮不打断。 */
     fun setButlerId(id: String) {
         viewModelScope.launch {
