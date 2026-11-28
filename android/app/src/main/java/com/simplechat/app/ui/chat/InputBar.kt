@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -439,20 +440,7 @@ internal fun InputBar(
                         )
 
                         // ── ⚛ 四项合一（搜索/思考/压缩/记忆）────────
-                        IconCircleButton(
-                            icon = androidx.compose.ui.res.vectorResource(R.drawable.ic_atom),
-                            contentDescription = "更多",
-                            onClick = onOpenAtomPanel,
-                            size = ButlerButtonSize,
-                            iconSize = 20.dp,
-                            background = if (atomActive) colors.capsuleSelected else null,
-                            tint = if (atomActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            outlined = true,
-                        )
+                        AtomButton(active = atomActive, onClick = onOpenAtomPanel)
 
                         // ── 思考档位 + 模型 ───────────────────────
                         ThinkingToggle(
@@ -568,6 +556,36 @@ private fun ButlerOption(label: String, selected: Boolean, onClick: () -> Unit) 
 
 /** 40dp 正圆，和发送键同一档。 */
 private val ButlerButtonSize = 40.dp
+
+/**
+ * ⚛ 按钮：外观与 [IconCircleButton] 一致，但图标来自 drawable。
+ *
+ * 不用 `vectorResource`（在这个模块里解析不到），`painterResource` 在别处已验证可用。
+ */
+@Composable
+private fun AtomButton(active: Boolean, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    Box(
+        modifier = Modifier
+            .size(ButlerButtonSize)
+            .clip(CircleShape)
+            .then(if (active) Modifier.background(colors.capsuleSelected) else Modifier)
+            .border(1.dp, colors.outline, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_atom),
+            contentDescription = "更多",
+            modifier = Modifier.size(20.dp),
+            tint = if (active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+    }
+}
 
 /** 三个管家图标：语义=大脑、关键词=标签、关闭=禁止。 */
 private object ButlerIcons {

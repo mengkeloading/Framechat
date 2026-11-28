@@ -795,6 +795,24 @@ class ChatViewModel(
     /** 当前管家 id，供输入栏显示对应图标。 */
     val butlerId: String get() = stored.butlerId
 
+    /** ⚛ 面板：思考档位 = deep_think 模块是否启用。 */
+    val thinkingModuleOn: Boolean get() = stored.enabledModules.contains("deep_think")
+
+    /** ⚛ 面板：标签记忆开关。 */
+    val memoryModuleOn: Boolean get() = stored.memoryEnabled
+
+    fun setThinkingModule(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { settingsStore.setModuleEnabled("deep_think", on) }
+        }
+    }
+
+    fun setMemoryModule(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { settingsStore.setMemoryEnabled(on) }
+        }
+    }
+
     /** 切换管家：语义 / 关键词 / 关闭。下一轮生效，当前这轮不打断。 */
     fun setButlerId(id: String) {
         viewModelScope.launch {
