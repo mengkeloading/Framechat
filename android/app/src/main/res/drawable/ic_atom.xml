@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  原子：三个椭圆轨道（0° / 60° / 120°）+ 中心点。
+
+  三条轨道共用同一个椭圆，只靠 group 旋转区分 —— 手画三条不同 path 的话
+  旋转后对不齐，看着像画歪了。
+  路径统一白色，颜色由调用方 tint 决定。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <group android:pivotX="12" android:pivotY="12" android:rotation="0">
+        <path
+            android:pathData="M12,4.5 C15.5,4.5 18.5,7.9 18.5,12 C18.5,16.1 15.5,19.5 12,19.5 C8.5,19.5 5.5,16.1 5.5,12 C5.5,7.9 8.5,4.5 12,4.5 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.3"
+            android:fillColor="@android:color/transparent" />
+    </group>
+
+    <group android:pivotX="12" android:pivotY="12" android:rotation="60">
+        <path
+            android:pathData="M12,4.5 C15.5,4.5 18.5,7.9 18.5,12 C18.5,16.1 15.5,19.5 12,19.5 C8.5,19.5 5.5,16.1 5.5,12 C5.5,7.9 8.5,4.5 12,4.5 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.3"
+            android:fillColor="@android:color/transparent" />
+    </group>
+
+    <group android:pivotX="12" android:pivotY="12" android:rotation="120">
+        <path
+            android:pathData="M12,4.5 C15.5,4.5 18.5,7.9 18.5,12 C18.5,16.1 15.5,19.5 12,19.5 C8.5,19.5 5.5,16.1 5.5,12 C5.5,7.9 8.5,4.5 12,4.5 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.3"
+            android:fillColor="@android:color/transparent" />
+    </group>
+
+    <path
+        android:pathData="M12,12 m-1.4,0 a1.4,1.4 0,1 1,2.8 0 a1.4,1.4 0,1 1,-2.8 0"
+        android:fillColor="#FFFFFFFF" />
+</vector>

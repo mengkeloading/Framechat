@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -106,6 +107,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
@@ -211,6 +213,7 @@ fun ChatScreen(
     val context = LocalContext.current
 
     var panel by remember { mutableStateOf(InputPanelState.NONE) }
+    var atomPanel by remember { mutableStateOf(false) }
     val inputState = remember { TextFieldState() }
     val input by remember { derivedStateOf { inputState.text.toString() } }
     fun replaceInput(text: String) {
@@ -1708,6 +1711,8 @@ fun ChatScreen(
                     onOpenSettingsPanel = { openPanel(InputPanelState.SETTINGS) },
                     butlerId = vm.butlerId,
                     onPickButler = { vm.setButlerId(it) },
+                    onOpenAtomPanel = { atomPanel = true },
+                    atomActive = vm.thinkingModuleOn || vm.memoryModuleOn,
                     streaming = vm.isStreaming,
                     onSend = { if (imageMode) submitImage(imageFieldState.text.toString()) else submitComposer() },
                     onStop = { vm.stop() },
@@ -1724,6 +1729,16 @@ fun ChatScreen(
                     pendingCount = if (imageMode) 0 else pending.size,
                     onTextFieldFocused = { panel = InputPanelState.NONE },
                 )
+
+                if (atomPanel) {
+                    AtomPanel(
+                        thinkingOn = vm.thinkingModuleOn,
+                        memoryOn = vm.memoryModuleOn,
+                        onThinking = { vm.setThinkingModule(it) },
+                        onMemory = { vm.setMemoryModule(it) },
+                        onDismiss = { atomPanel = false },
+                    )
+                }
 
                 // ── 面板零：附件 ────────────────────────────────
                 // 与下面三个面板**同一个容器**（浮在输入栏上方的卡片），
@@ -2267,4 +2282,86 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
     }
 }
 
+/**
+ * ⚛ 四项面板。
+ *
+ * 两个未开放项保留在列表里而不是隐藏：用户需要知道这里将来有什么，
+ * 藏起来会让人以为功能缺失；灰掉、点了没反应，才是明确的「还没做」。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun AtomPanel(
+    thinkingOn: Boolean,
+    memoryOn: Boolean,
+    onThinking: (Boolean) -> Unit,
+    onMemory: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState()
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            AtomRow(title = "🔍 智能搜索", enabled = false, checked = false, onChange = null)
+            HorizontalDivider()
+            AtomRow(
+                title = "🧠 思考档位",
+                enabled = true,
+                checked = thinkingOn,
+                onChange = onThinking,
+            )
+            HorizontalDivider()
+            AtomRow(title = "📦 上下文压缩", enabled = false, checked = false, onChange = null)
+            HorizontalDivider()
+            AtomRow(
+                title = "🏷 标签记忆",
+                enabled = true,
+                checked = memoryOn,
+                onChange = onMemory,
+            )
+        }
+    }
+}
 
+@Composable
+private fun AtomRow(
+    title: String,
+    enabled: Boolean,
+    checked: Boolean,
+    onChange: ((Boolean) -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (enabled && onChange != null) {
+                    Modifier.clickable { onChange(!checked) }
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+            },
+            modifier = Modifier.weight(1f),
+        )
+        if (enabled && onChange != null) {
+            androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+        } else {
+            Text(
+                text = "未开放",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+            )
+        }
+    }
+}

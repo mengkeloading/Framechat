@@ -117,6 +117,10 @@ internal fun InputBar(
     /** 当前管家：semantic / keyword / none。 */
     butlerId: String = "semantic",
     onPickButler: (String) -> Unit = {},
+    /** 点 ⚛：由调用方弹出四项面板。 */
+    onOpenAtomPanel: () -> Unit = {},
+    /** ⚛ 上是否有开关处于打开状态（用于高亮）。 */
+    atomActive: Boolean = false,
     streaming: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -432,6 +436,22 @@ internal fun InputBar(
                             } else {
                                 null
                             },
+                        )
+
+                        // ── ⚛ 四项合一（搜索/思考/压缩/记忆）────────
+                        IconCircleButton(
+                            icon = androidx.compose.ui.res.vectorResource(R.drawable.ic_atom),
+                            contentDescription = "更多",
+                            onClick = onOpenAtomPanel,
+                            size = ButlerButtonSize,
+                            iconSize = 20.dp,
+                            background = if (atomActive) colors.capsuleSelected else null,
+                            tint = if (atomActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            outlined = true,
                         )
 
                         // ── 思考档位 + 模型 ───────────────────────

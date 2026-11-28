@@ -535,6 +535,18 @@ class SettingsStore(
         preferences.edit { it[Keys.MODULES_ENABLED] = ids }
     }
 
+    /** 单个模块的开关：读现有集合再写回。 */
+    suspend fun setModuleEnabled(id: String, enabled: Boolean) {
+        preferences.edit { prefs ->
+            val current = prefs[Keys.MODULES_ENABLED] ?: emptySet()
+            prefs[Keys.MODULES_ENABLED] = if (enabled) current + id else current - id
+        }
+    }
+
+    /** 标签记忆开关的当前值（写入用 [setMemoryEnabled]）。 */
+    suspend fun memoryEnabled(): Boolean =
+        preferences.data.first()[Keys.MEMORY_ENABLED] ?: true
+
     /** 管家选择：semantic / keyword / none。 */
     suspend fun setButlerId(id: String) {
         preferences.edit { it[Keys.BUTLER_ID] = id }
