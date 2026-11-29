@@ -77,6 +77,9 @@ echo "== 自测：ModuleKit 与真模块集成"
 echo "== 自测：HookRunner"
 "$JAVA" -cp "$OUT:$STDLIB" mychat.framework.HookRunnerTestKt
 
+echo "== 自测：可运行骨架（sim，接口 + 假实现）"
+"$JAVA" -cp "$OUT:$STDLIB" mychat.framework.SimSkeletonTestKt
+
 echo "== 自测：Directive 协议"
 "$JAVA" -cp "$OUT:$STDLIB" mychat.framework.DirectiveTestKt
 
