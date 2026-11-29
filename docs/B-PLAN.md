@@ -42,7 +42,7 @@
 
 | 阶段 | 内容 | 行为变化 | 依赖 |
 |---|---|---|---|
-| B0 | `OutputReport` + 管线收口到 `HookRunner` | 无 | — |
+| B0 | `OutputReport` + 管线收口到 `HookRunner` + 非法工具 JSON 失败回传 | **有**（仅工具失败路径） | — |
 | B1 | 线上日志 `output:*` | 无 | B0 |
 | B2 | `Notice` 接线（含 `OutputFallback`） | 有（气泡下方小字） | B0 |
 | B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） | B0 |
@@ -55,7 +55,9 @@
 
 ## 3. 各阶段细则
 
-### B0 管线收口（不改行为）
+### B0 管线收口 + 非法工具 JSON 回传（本阶段唯一的行为变更）
+
+**行为变更范围（必须只看这一段）**：工具轮里参数解析失败时，从「`ErrorMapper` 映射成一段错误字符串」改为「回传 `{"INVALID_JSON": raw}` + `isError=true`」。除此之外 B0 不改任何展示与落库分支。
 
 **改动**
 
@@ -64,13 +66,14 @@
 | `framework/hook/OutputReport.kt`（新增） | 值对象，字段见 `OUTPUT.md` §4.3 |
 | `framework/hook/HookRunner.kt` | 新增 `outputTurn(...)`：内部依次做 ②③④⑤⑥，返回 `(HookBResult, OutputReport)` |
 | `framework/hook/ModuleDispatcher.kt` | 把 `checkFormats` / `judgeOutput` 的返回值暴露出来（现在是 `onFormatCheck` 回调 + 日志） |
-| `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`（只在 true 时序列化）；非法 JSON 的失败回传靠它 + `Content` |
+| `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`；**`toJson()` 不输出该字段**（这是 OpenAI 通道用的序列化）。只在 Anthropic 通道的 `tool_result` 块里输出 `is_error` |
 | `framework/core/ChatEngine.kt` | 工具轮：解析失败的调用返回 `{"INVALID_JSON": raw}` + `isError=true`，不抛、不丢；记 `output:tool_error` |
+| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | `tool_result` 块根据 `Message.isError` 输出 `is_error: true` |
 | `ChatViewModel.kt`（B 段，约 3186–3213） | 改为调 `hookRunner.outputTurn(...)`，拿报告；补救调用暂留 VM |
 
 **注意**：B0 只搬结构，不改展示分支。`FormatRemediation` 仍在 VM 里调（⑤ 的搬迁放 B7 之外单独评估）。但 **非法工具 JSON 的失败回传属于 B0**：它不需要新架构，只是现在出错会被 `ErrorMapper` 映射成一段错误字符串，模型分不清是「参数解析失败」还是「工具自己拒绝」。
 
-**验收**：框架断言 1037 不变；`outputTurn` 的纯逻辑测试（假 dispatcher）覆盖 B7、B9；**B16b**（非法 JSON 回传，含 `is_error`）。
+**验收**：既有框架断言 **1037 条一条不得减少或修改**；新增断言（B16b 等）单列计数，总数 = 1037 + 新增。若某个旧断言因行为变更而失败，**先确认它是不是在断言错误行为**（例如旧断言期望“出错被映射成错误字符串”），改断言必须在提交信息里写明理由，不得静默调整。
 
 **风险**：`HookRunner` 与 `ModuleDispatcher` 的构造参数会变（`onFormatCheck` 的去留）。改签名要同步 `App.kt:276` 的装配。
 
