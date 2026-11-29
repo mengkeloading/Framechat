@@ -61,6 +61,8 @@ data class HookSession(
 ```
 格式      = "${conversationId}#${seq}"
 定义      = conversationId 即 Room `conversations.id`（`ChatViewModel.conversationId`），是会话的唯一标识
+            且 **`HookSession.id` 与它同值**（`ChatViewModel` 里 `HookSession(id = conversationId)`），
+            所以 `turnId` 的前缀直接复用 `HookSession.id`，不另造 id
 生成方    = App 侧 SessionState.turnSeq（每轮 +1；会话内单调，以 conversationId 为 key）
 重启      = seq 归零，允许（日志按 conversationId 分段读，跨段用时间戳对齐）
 落库      = 与消息 id 并存，`messages.turnId`（可选列，供调试面板反查）
@@ -89,19 +91,32 @@ B 侧      = 只读：true 时输出 OutputDegraded（OUTPUT.md §4.2），不�
 
 | 项 | 定值 | 备注 |
 |---|---|---|
-| 统计对象 | `route_error` / `index_failed` | 见下 |
-
-**为什么这两类"可观测"，补救失败不是（CC3）**：
-
-- `route_error`：路由是 A 侧前台同步调用，抛异常当场就在 A 侧手里。
-- `index_failed`：卡片索引虽是后台作业，但**任务本身是 A 域代码**（`ROUTING.md` 的施工单），它在失败回调里直接调 `CircuitBreaker.record("index_failed")`——不需要任何 B→A 通道，因为失败方与熔断器同域。
-- `remediate_failed`（B 侧）：失败方在 B 域，要进 A 侧熔断就得 B 回写会话状态，违反"B 无状态"。所以**不进**（回扣 `MEMORY-PLAN` 的 BB1）。
-
-一句话判据：**谁在自己域里能直接触达熔断器，谁才进统计**。
+| 统计对象 | `route_error` / `index_failed` | 为何是这两类，见下表后的判据 |
 | 计数维度 | 会话级（`conversationId`），持久化 | 新会话从零计 |
 | 阈值 | 连续 2 次 | `ROUTING.md` §8.2 |
 | 半开 | 10 分钟放 1 个请求；成功清位、失败重新计时 | 半开期间 `decision=half_open`、`degraded` 视为 false |
 | 存储 | `DataStore` 两项：`count` / `failAt` | 掉电不丢，避免"每次冷启动都重新熔断" |
+
+**实现层（DD2，必须写死）**：
+
+| 组件 | 所在层 | 说明 |
+|---|---|---|
+| `CircuitBreaker`（计数、`record`、`isDegraded`、半开计时） | **App 层**（`DataStore` 持久化） | 唯一可变状态机 |
+| 卡片索引任务的失败回调 | **App 层** | 直接调 `CircuitBreaker.record("index_failed")` |
+| 路由异常的捕获 | App 层包住框架调用 | 调 `record("route_error")` |
+| 框架层（`ChatEngine` / `HookRunner`） | **只读 `HookSession.degraded`** | 不计数、不调 `record`、不持有熔断器 |
+
+即：熔断器整体活在 App 层，框架只是每轮读一个布尔。
+
+**为何统计 `route_error` / `index_failed`，而不统计补救失败（CC3 判据）**：
+
+| 失败 | 发生层 | 能否直接触达 `CircuitBreaker` | 进统计？ |
+|---|---|---|---|
+| `route_error` | App（路由被包在 App 调用里） | 是 | ✅ |
+| `index_failed` | App（卡片索引是 A 域后台作业） | 是，同层 | ✅ |
+| `remediate_failed` | 框架 / B 域 | 否，需 B 回写 App 会话状态 | ❌（违反"B 无状态"） |
+
+一句话判据：**失败方与熔断器同一层（App）才进统计**。
 
 **与 B 侧的边界**（回扣 BB1）：B 侧的补救失败、格式失败**不进熔断**（它们可降级、不阻断后续轮）；B 侧只在 `degraded=true` 时多输出一条 Notice。
 

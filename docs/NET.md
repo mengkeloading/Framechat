@@ -54,9 +54,9 @@ message_delta        → Stopped(reason) + usage
 
 - 一切按 `index` 归属，禁止"当前块"隐式状态。
 - `input_json_delta` 碎片**不解析**，`BlockStop` 后整体解析；空 args 归一为 `{}`。
-- 工具参数非法 JSON → 回传 `{"INVALID_JSON": raw}`；`is_error` 只用于 Anthropic，OpenAI 无此字段（**与 §5 一致**，见下）。
+- 工具参数非法 JSON → 回传 `{"INVALID_JSON": raw}`。**`is_error`：OpenAI 不发（协议无此字段），Anthropic 发**（**与 §5 一致**，见下）。
 
-**`is_error` 的通道差异在这里先点破，§5 再展开**：OpenAI 兼容协议没有 `is_error`，错误只能靠 `content` 里的 `INVALID_JSON` 结构表达；Anthropic 有一等字段 `tool_result.is_error=true`。两者不能混用——给 OpenAI 通道发 `is_error` 会被自建网关当未知字段拒掉（400）。
+**`is_error` 的通道差异在这里先点破，§5 再展开**：OpenAI 兼容协议**不发** `is_error`，错误只能靠 `content` 里的 `INVALID_JSON` 结构表达；Anthropic 有一等字段 `tool_result.is_error=true`。两者不能混用——给 OpenAI 通道发 `is_error` 会被自建网关当未知字段拒掉（400）。
 
 ---
 
