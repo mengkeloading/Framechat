@@ -114,7 +114,7 @@
 
 **优先级**：`OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback`。
 
-**验收**：B8、B22、B27；真机可见。Notice 候选跨 A/B 两侧时，合并点只有一个（`OutputReport.notice`），按 `OUTPUT.md` §4.2 优先级取一条。
+**验收**：B8、B22、B27；真机可见。Notice 按归属分侧（输入侧挂用户消息、输出侧挂助手消息，各最多一条），不做跨侧合并；输出侧按 `OUTPUT.md` §4.2 优先级取一条。
 
 **风险**：文案位置挤压正文。建议沿用 `processText` 样式，字号 `labelSmall`。
 

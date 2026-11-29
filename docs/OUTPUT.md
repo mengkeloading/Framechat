@@ -187,17 +187,25 @@ B 侧要新增（按需，不全做）：
 | `OutputDegraded(reason)` | 见 §8 | "当前采用更稳妥的处理方式" |
 | `OutputFallback` | 正文被 HIDE 删光且无过程块 → 回落原文 | "已恢复原始回答" |
 
-约束：**一条回复最多 1 条 Notice**；多条时按优先级取一条。优先级（缝 3）：
+**Notice 按消息归属分侧，不做跨侧合并（BB2）**：
+
+| 归属 | 候选 | 挂在 | 每侧上限 |
+|---|---|---|---|
+| 输入侧 | `AttachmentsSkipped` | **用户消息** | 1 条 |
+| 输出侧 | `OutputDegraded` / `RemediationFailed` / `FormatNotMet` / `OutputFallback` | **助手消息** | 1 条 |
+
+输出侧优先级：
 
 ```
-OutputDegraded（A 侧熔断）
-  > AttachmentsSkipped（A 侧输入）
-  > RemediationFailed（B 侧补救）
-  > FormatNotMet（B 侧格式）
-  > OutputFallback（B 侧回落）
+OutputDegraded（A 侧熔断位）
+  > RemediationFailed（补救失败）
+  > FormatNotMet（格式不达标）
+  > OutputFallback（回落原文）
 ```
 
-**为什么会跨 A/B 两侧**：附件跳过是输入阶段知道的，只有落到这条消息上才能显示；熔断位是 A 侧置的。所以载体只能有一个——`OutputReport.notice` 是唯一合并点，A 侧产生的候选作为管线输入传进来，**由 B 侧按上表取一条**；两边各自往 UI 推一条会导致重复显示。
+**为什么不再合并成一条（BB2）**：`AttachmentsSkipped` 说的是"你发的附件有 N 个没发出去"，属于**用户输入的事实**；`FormatNotMet` / `OutputFallback` 说的是"这条回答的处理方式"。合成一条必然丢掉一方——比如"附件跳过 + 格式未满足"同时成立时，用户只会看到其中一句。
+
+分侧之后每侧仍只有一条，UI 不会被撑爆：用户消息下最多一行、助手消息下最多一行。`OutputDegraded` 归助手消息，因为它描述的是"本轮回答的处理方式"，不是输入缺陷。
 
 **`OutputDegraded` 的触发条件（缝 1 / AA3）**——接口定义在 `ROUTING.md` §8.2，本节只留约定：
 
@@ -328,7 +336,7 @@ output:tool_error id=<id> name=<name> raw_len=<n>
 output:remediate id=<id> status=<ok|replaced|still_missing|error> calls=<0|1>
 output:notice id=<id> kind=<...>
 output:fallback id=<id> reason=<hided_all_no_blocks>
-output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
+output:used id=<id> inferred=<id|unknown> declared=[...] source=<inference|route|none>
 ```
 
 `remediate:*` 与 `output:remediate` 的重复关系：前者保留为 DEBUG 细粒度，后者是线上单行汇总。
@@ -390,7 +398,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B5 | 格式缺失 → `FormatCheckResult.missing` 正确；`anyUsed=false` 时 `noFormatAtAll=true` | 框架 |
 | B6 | 补救返回 `replaced` → 正文变长/变短都允许，但不得为空；`still_missing` → 正文不变 | 框架 |
 | B7 | `OutputReport` 字段完整性：`rewritten=true` 时必有 `rewriteModule` | 框架 |
-| B8 | Notice 优先级：多条件同时成立时只留一条，且按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` | 框架 |
+| B8 | 输出侧 Notice 优先级：多条件同时成立时只留一条，按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback`；输入侧 `AttachmentsSkipped` 不影响这一条 | 框架 |
 | B9 | `OutputReport` 里不含 `reasoning_content` 的任何片段 | 框架 |
 | B10 | 任何 `OutputReport` 文本字段在进入下一轮前被转义（`[[` → `[\[`） | 框架 |
 | B11 | 折叠不截断：过程块原文长度 = 收到长度 | 框架 |
@@ -408,7 +416,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B22 | 回落原文时记 `output:fallback`，且 Notice 按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` 取一条 | 框架 |
 | B23 | 长按菜单展示两行：`声明`（标未采信）与 `推断`，不得合并成一行 | VM 逻辑 |
 | B26 | `usedInferred` 带 `usedSource`：inference 优先，回退 route.selected，都无则 `none` + “未记录” | 框架 |
-| B27 | 同一轮 A 侧与 B 侧都有 Notice 候选 → 只输出一条，按 §4.2 优先级 | 框架 |
+| B27 | 输入侧与输出侧各最多一条 Notice，互不挤占；两侧同时成立时两条都要能显示 | 框架 |
 | B28 | `HookSession.degraded=true` 时输出 `OutputDegraded`；B 侧不修改该位（只读断言） | 框架 |
 | B24 | `content_kind=protocol_only` 必有过程块或 report；渲染空白时必须打 `output:render_blank`，不得静默 | VM + 框架 |
 | B25 | 迁移 25→26：旧消息全部为 `text`；新增列默认值生效 | Room（Robolectric） |

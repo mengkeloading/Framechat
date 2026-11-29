@@ -541,9 +541,15 @@ A 侧与 B 侧各有一堆「失败了怎么办」，但「现在是不是已经
 | 项 | 值 |
 |---|---|
 | 计数维度 | 会话级（`HookSession`），新会话重置 |
-| 统计的失败 | `route_error`（路由抛异常）、`index_failed`（索引任务失败）、`remediate_failed`（补救失败） |
+| 统计的失败 | **只统计 A 侧可观测的两类**：`route_error`（路由抛异常）、`index_failed`（索引任务失败） |
 | 阈值 | **连续 2 次**（单条消息本来只有 3 轮工具预算，等到第 3 次已经废了） |
 | 熔断后半开 | **10 分钟**后放一个请求试探；成功清位，失败继续熔断 |
+
+**为什么不计入 `remediate_failed`（BB1）**：A 侧看不到 B 侧的补救结果——**没有 B → A 通道**。硬要计入，就得让 B 回写会话状态，那会毁掉「B 无状态」这条约束。
+
+另一个理由更实际：补救失败是**可降级**的（原文还在，用户看到的是原文），不影响后续轮能不能用；而路由/索引挂掉是**没有等价替代**的。熔断要挡的是后者。
+
+若将来确实要计入，必须先单独提案一个 B → A 的失败信号（写入 `HookSession` 的一次性字段），不能靠现有接口偷偷加。
 
 ### A → B 的唯一位
 
@@ -553,6 +559,22 @@ HookSession.degraded: Boolean = false
   ├─ B 侧：**只读**——true 则输出 OutputDegraded，false / 无此位则永不输出
   └─ 约束：B 侧不得自行计数、不得改该位、不得跳轮聚合（B-DESIGN §13）
 ```
+
+### 半开的语义（BB3）
+
+```
+熔断中（degraded=true）
+  └─ 距上次失败 >= 10 分钟
+       → 本次请求 decision=half_open，degraded 临时按 false 处理（正常路径，不注入降级提示）
+       → 成功：degrade:clear session=<id> after=<ms> via=half_open，degraded 保持 false
+       → 失败：重新计时 10 分钟，degraded 回到 true
+```
+
+三点必须写死：
+
+1. **`half_open` 期间不显示 `OutputDegraded`**——试探轮走的就是正常路径，显示"更稳妥的处理方式"会自相矛盾。
+2. **`half_open` 只影响 decision 与降级位，不影响路由本身**：该选模块还选模块，该注入还注入。
+3. **试探只有一次**：失败不会连续试探，重新进入 10 分钟冷却。
 
 ### 单轮降级 ≠ OutputDegraded（关键约定）
 
@@ -568,8 +590,9 @@ HookSession.degraded: Boolean = false
 ### 日志
 
 ```
-degrade:set session=<id> reason=<route_error|index_failed|remediate_failed> streak=2
-degrade:clear session=<id> after=<ms>
+degrade:set session=<id> reason=<route_error|index_failed> streak=2
+degrade:clear session=<id> after=<ms> via=half_open
+route:half_open session=<id> probe=1
 route:skip reason=circuit_open
 ```
 
@@ -589,7 +612,7 @@ route:score best=<id> score=… second=<id> score2=… margin=… reason=<hit|be
 
 ```
 route:turn request_id=<turnId> top1=<id> top1_score=… top2_score=… gap=…
-           confidence=<HIGH|MEDIUM|LOW> decision=<route|catalog|skip|fallback|error|circuit_open>
+           confidence=<HIGH|MEDIUM|LOW> decision=<route|catalog|skip|fallback|error|circuit_open|half_open>
            card=<UNINDEXED|INDEXING|INDEXED|STALE|FAILED|MISSING> collide=<0|1> cfg=<hash>
 ```
 
@@ -677,8 +700,10 @@ skill:intent mentioned=<0|1> matched=<0|1> names=<...>
 | 22 | `card_check` 缺省为 1，且不参与卡片通过与否的判定 | 框架 |
 | 23 | `STALE` 卡片不参与碰撞预检（构造一个与旧卡高相似的案例，不得阻断） | 框架 |
 | 24 | 碰撞重试通过 → 用新卡；重试仍撞：未撞过的旧卡保留、已撞过的取余弦更小者（相等保留旧卡）；旧卡无效 → 用新卡 | 框架 |
-| 26 | 自动重排受限流拦下时记 `rate_limited`；手动重建与重新启用不占额度并清零计数 | 框架 |
 | 25 | `index:coverage` 的 `indexed` 不含 `STALE` / `MISSING` / `FAILED`，且 `capped` 计数正确 | 框架 |
+| 26 | 自动重排受限流拦下时记 `rate_limited`；手动重建与重新启用不占额度并清零计数 | 框架 |
+| 27 | 半开：`decision=half_open` 期间 `degraded` 视为 false（不显示降级提示）；成功后清位 | 框架 |
+| 28 | 半开失败 → 恢复 `degraded=true` 并重新计时，不连续试探 | 框架 |
 
 **断言 7 是唯一能证明「准确率真的提升了」的断言**：固定 20 条查询，两套文本各跑一遍，存快照对比。
 
@@ -738,4 +763,4 @@ skill:intent mentioned=<0|1> matched=<0|1> names=<...>
 | 用户输入 `[[` 转义 | 卡片文本若进入注入块，同样转义 |
 | 一份快照一轮 | 卡片向量在轮次开始时取一次，轮内不变 |
 | 降级位只由 A 侧写 | `HookSession.degraded` 由熔断器置位，B 侧只读（`OUTPUT.md` §4.2） |
-| Notice 单一载体 | A/B 两侧候选在 `OutputReport.notice` 合并，按 `OUTPUT.md` §4.2 优先级取一条 |
+| Notice 按归属分侧 | 输入侧（附件跳过）挂用户消息、输出侧（降级/格式/补救）挂助手消息，各最多一条，不跨侧合并（`OUTPUT.md` §4.2） |
