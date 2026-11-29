@@ -121,6 +121,10 @@ runCatching { current(butlerId).route(query, metas) }
 | `reason` | `candidates` | 含义 | 进熔断？ |
 |---|---|---|---|
 | `error` | 空 | 路由抛异常被框架吞掉 | ✅ `record("route_error")` |
+| `empty` | 空 | 无可用模块（未启用/被过滤光） | ❌ 正常情况，不记 |
+| `below_min` / `intent_filtered` / … | 可空可非空 | 有候选但没过线 | ❌ |
+
+断言：**空候选且 `reason != "error"` 不算失败**。实现时若发现"用 `candidates.isEmpty()` 判失败"，那就是把 `empty` 误当 `error`，改回读 `reason`。
 
 **两个名字是有意分开的（GG1），别当别名**：
 
@@ -129,12 +133,17 @@ runCatching { current(butlerId).route(query, metas) }
 | `error` | 框架 | `RouteResult.reason` 的枚举值 | 与 `empty`/`below_min`/`intent_filtered` 并列 |
 | `route_error` | App | 熔断器的事件名 | 传给 `CircuitBreaker.record(…)` |
 
-映射就一条：**`RouteResult.reason == "error"` ⟺ `record("route_error")`**。
-`empty` / `below_min` 等其它 reason **不**映射到任何熔断事件。实现时用一个常量表写死，不要散落在多处。
-| `empty` | 空 | 无可用模块（未启用/被过滤光） | ❌ 正常情况，不记 |
-| `below_min` / `intent_filtered` / … | 可空可非空 | 有候选但没过线 | ❌ |
+映射就一条：**`RouteResult.reason == "error"` ⟺ `record("route_error")`**。`empty` / `below_min` 等其它 reason **不**映射到任何熔断事件。
 
-断言：**空候选且 `reason != "error"` 不算失败**。实现时若发现"用 `candidates.isEmpty()` 判失败"，那就是把 `empty` 误当 `error`，改回读 `reason`。
+**映射表放哪（HH2，别散落在多处）**：
+
+```kotlin
+// App 层，CircuitBreaker.kt 里只定义一处
+val ROUTE_REASONS: Set<String> = setOf("error")
+
+// 各调用点都引用这一张，不允许各自写字符串比较
+if (route.reason in CircuitBreaker.ROUTE_REASONS) circuit.record("route_error")
+```
 
 即：熔断器整体活在 App 层，框架只读布尔 + 用 `reason` 字符串把失败带出来。
 
