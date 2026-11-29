@@ -73,6 +73,8 @@ while round < session.maxToolRounds(默认 3):
         结果追加为 role=tool 消息（携带 call.id）
         round += 1
 超过 → TurnResult.Truncated(text, rounds)
+
+**`Truncated.text` 是什么（撞车点 #5）**：最后一轮助手**正文**（已累积的 Text 块），**不含**工具结果/思考。即"模型最后说了什么"，不是"工具回了什么"。`rounds` = 实际跑的工具轮数。
 ```
 
 **当前缺口（B3 要补）**：`TurnResult` 没有"本轮是否发生过 tool_calls"，B 侧只能靠 `pendingImageTool` 三个标志猜。B3 改为 `ChatEngine` 直接回报。
@@ -110,6 +112,8 @@ while round < session.maxToolRounds(默认 3):
 | **App 层各 `ToolRunner` 实现** | 拿到 `argsJson` 后 `try-parse`；失败 → 构造含 `{"INVALID_JSON": raw}` 的失败结果，置 `is_error`（Anthropic）/ 靠 content 表达（OpenAI） |
 
 即判定**不下沉到框架**：框架不知道某个工具的参数 schema，只有工具实现知道什么算合法。两通道共享同一份"谁产生失败就谁判"的判定，序列化字段不同（回扣 §5 的约束）。
+
+**这是有意的分散，不是遗漏**：非法 JSON 的判定没有固定落点（各 `ToolRunner` 自己判，框架不统一）——因为"什么算合法参数"只有工具实现知道。凡需要统一的地方（`INVALID_JSON` 的 content 结构）是共享的，判定动作是分散的。
 
 **两条约束**：
 

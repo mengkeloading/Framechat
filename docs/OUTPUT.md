@@ -465,6 +465,8 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<inference|route
 | B23 | 长按菜单展示两行：`声明`（标未采信）与 `推断`，不得合并成一行 | VM 逻辑 |
 | B26 | `usedInferred` 带 `usedSource`：inference 优先，回退 route.selected，都无则 `none` + “未记录” | 框架 |
 | B27 | 输入侧与输出侧各最多一条 Notice，互不挤占；两侧同时成立时两条都要能显示 | 框架 |
+
+**两侧同时成立时 UI 怎么排（撞车点 #8）**：两侧挂在**不同消息容器**上（输入侧在用户气泡下、输出侧在助手气泡下，§4.2），"同时"指跨两条消息，不需要在一个列表里排序——各自一行。唯一需要排序的是"同一条助手消息内多个输出侧 Notice"，已被 B8 优先级规则消成一条。所以不存在两条 Notice 挤在同容器里的情况。
 | B28 | `HookSession.degraded=true` 时输出 `OutputDegraded`；B 侧不修改该位（只读断言） | 框架 |
 | B29 | `usedSource` 四值优先级：similarity > inference > route > none；`usedScore` 有值时必为 `similarity` | 框架 |
 | B30 | `similarity` 档未启用模块或 embedder 不可用时被跳过，不抛异常、不阻塞报告 | 框架 |

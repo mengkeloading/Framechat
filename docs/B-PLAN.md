@@ -2,6 +2,14 @@
 
 状态：实施计划，未动代码。
 依据：`docs/OUTPUT.md`（B 侧设计，含 B1–B25 断言）。
+
+## 本文被谁引用
+
+| 引用方 | 位置 | 用途 |
+|---|---|---|
+| `B-DESIGN.md` | §12 | 指到施工单 |
+| `OUTPUT.md` | §12 | 落地顺序与断言基线 |
+| `MEMORY-PLAN.md` | §2 迁移 | `content_kind` 与 `message_tags` 的编号对调 |
 适用范围：`framework/hook` 输出链路、`framework/directive`、`framework/entity`、`ChatViewModel` 的展示与落库段。
 
 ---

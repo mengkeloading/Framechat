@@ -3,6 +3,14 @@
 状态：初版，待评审。上游是 `ROUTING.md`（A）与 `OUTPUT.md`（B），两者都引用了本文件未定义的字段。
 范围：只定"跨 A/B 的会话级状态"，不动路由、卡片、记忆逻辑。
 
+## 本文被谁引用
+
+| 引用方 | 位置 | 用途 |
+|---|---|---|
+| `ROUTING.md` | §8.2 | 熔断器实现指到本文 §4 |
+| `OUTPUT.md` | §4.2、§4.3 | `degraded` 位、`OutputReport.turnId` |
+| `B-DESIGN.md` | §10、§13 | "B 无跨轮状态"的位由本文提供 |
+
 ---
 
 ## 0. 要解决什么
@@ -64,7 +72,9 @@ data class HookSession(
             且 **`HookSession.id` 与它同值**（`ChatViewModel` 里 `HookSession(id = conversationId)`），
             所以 `turnId` 的前缀直接复用 `HookSession.id`，不另造 id
 生成方    = App 侧 SessionState.turnSeq（每轮 +1；会话内单调，以 conversationId 为 key）
-重启      = seq 归零，允许（日志按 conversationId 分段读，跨段用时间戳对齐）
+重启      = seq 归零，允许（撞车点 #4 说明见下）
+
+**turnId 重启后重复怎么办（撞车点 #4）**：`turnId = conversationId#seq` **不含时间戳**，重启后 seq 归零，同一 `conversationId` 会再现 `seq=1`。对齐不靠 turnId 里的时间戳，而靠三元组 `(conversationId, 会话 created_at, seq)`——不同重启段 `created_at` 不同，所以段不重叠。若某处真需要全序唯一 id，前缀换成 `conversationId` 的创建时间戳；默认不做（无此需求）。
 落库      = 与消息 id 并存，`messages.turnId`（可选列，供调试面板反查）
 ```
 
@@ -157,7 +167,33 @@ if (route.reason in CircuitBreaker.ROUTE_REASONS) circuit.record("route_error")
 
 一句话判据：**失败方与熔断器同一层（App）才进统计**。
 
+**"连续 2 次"的"连续"怎么算（撞车点 #3）**：
+
+| 事件 | 对 streak 的作用 |
+|---|---|
+| `route_error` / `index_failed` | **+1** |
+| 路由成功（`reason == "hit"`） | **清零** |
+| `empty` / `below_min` / `intent_filtered` | **不动**（既不算失败也不算成功） |
+
+即"连续" = 两次计数事件之间没有一次 `hit`；**中间插入 `empty` 不中断计数**。阈值 2 指 streak 达到 2 即熔断。
+
 **与 B 侧的边界**（回扣 BB1）：B 侧的补救失败、格式失败**不进熔断**（它们可降级、不阻断后续轮）；B 侧只在 `degraded=true` 时多输出一条 Notice。
+
+## 4.5 施工总表（四栏 · 样板）
+
+每项改动按「改动层 / 框架可见性 / 失败判定依据 / 常量或落点」四栏列齐——这是给 B/记忆/NET 三份施工单用的统一格式样板。
+
+| 改动 | 改动层 | 框架可见性 | 失败判定依据 | 常量 / 落点 |
+|---|---|---|---|---|
+| `HookSession` 加 `turnId` / `degraded` | 框架（默认值，向后兼容） | 框架只读 | — | `HookSession` 默认 `null` / `false` |
+| 生成 `turnId`（`turnSeq`） | App `SessionState` | 框架拿到字符串即可 | 无（纯生成） | `SessionState.turnSeq[conversationId]` |
+| `degraded` 位（`CircuitBreaker`） | App（DataStore） | 框架只读 `HookSession.degraded` | streak 达 2（§4 判据表） | `DataStore circuit:{conversationId}` |
+| 记 `route_error` | App 读 `RouteResult` | 框架用 `reason` 带出 | `reason in ROUTE_REASONS` | `CircuitBreaker.ROUTE_REASONS` |
+| 记 `index_failed` | App 后台索引任务 | App 直接 `record` | 任务抛异常 | `CircuitBreaker.record("index_failed")` |
+| 半开 10 分钟 | App | — | `failAt + 10min` | `DataStore failAt` |
+| `usage` 不入 `OutputReport` | 传输域（日志） | 不进 B 报告 | 无 | `usage:*` 日志 |
+
+**读法**：一行 = 一个可独立提交的改动；"框架可见性"列回答"框架能不能看到 / 该看到什么"；"失败判定依据"列回答"什么信号算失败、信号长什么样"。三份施工单都该长这样。
 
 ## 5. 断言（框架侧，纯逻辑可测）
 

@@ -2,6 +2,13 @@
 
 状态：实施计划，未动代码。
 依据：`docs/MEMORY.md`（现状与 13 项问题）、优先级由维护者定稿。
+
+## 本文被谁引用
+
+| 引用方 | 位置 | 用途 |
+|---|---|---|
+| `MEMORY.md` | 开头 | 审计对应施工单 |
+| `B-PLAN.md` | B5 | 迁移编号 25→26 / 26→27 的对调约定 |
 范围：`framework/.../memory/`、`android/.../memory/`、`db/`。
 
 ---
@@ -303,7 +310,7 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 
 ### 验收
 
-- **M11** 新建标签后 `mentions` 非空，且切词口径**只允许一套**：
+- **M11** 新建标签后 `mentions` 非空，且切词口径**只允许一套**（撞车点 #7：条件是"名字可切出 ≥1 个词时非空"；**标签名长度 1 时切词可能为空，此时 `mentions = []` 合法**，M11 不得因此挂——断言写成"若切词结果非空则 mentions 一致，若为空则 mentions 为空"，而不是无脑断言非空）：
 
 ```
 复用 LayeredRecall 内部用于「名字精确匹配」的那个切词函数（提为 internal 供 Tagger 调用），
