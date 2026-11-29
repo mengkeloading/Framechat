@@ -102,6 +102,15 @@ while round < session.maxToolRounds(默认 3):
 | OpenAI 兼容 | **不发** `is_error`；错误只靠 `content` 里的 `{"INVALID_JSON": raw}` 表达 | 实现即如此 |
 | Anthropic | `tool_result.is_error: true`（一等字段），`content` 仍放 `INVALID_JSON` | **暂无消费点**（客户端 `tool_use` 不执行不存），接入时由组装点输出 |
 
+**"非法 JSON"的判定在哪一层（GG2）**：
+
+| 层 | 做什么 |
+|---|---|
+| 框架 `ReplyCollector` | 只**拼** `arguments` 碎片，**不校验** JSON 合法性（收完再解析的契约在 §2） |
+| **App 层各 `ToolRunner` 实现** | 拿到 `argsJson` 后 `try-parse`；失败 → 构造含 `{"INVALID_JSON": raw}` 的失败结果，置 `is_error`（Anthropic）/ 靠 content 表达（OpenAI） |
+
+即判定**不下沉到框架**：框架不知道某个工具的参数 schema，只有工具实现知道什么算合法。两通道共享同一份"谁产生失败就谁判"的判定，序列化字段不同（回扣 §5 的约束）。
+
 **两条约束**：
 
 1. `Message.toJson()`（OpenAI 形状）**永不输出 `is_error`**——自建网关遇到未知字段直接 400，不是忽略。
@@ -126,4 +135,6 @@ B 侧把 `SearchResult` / `FetchResult` 归为**过程块**（`OUTPUT.md` §4.4�
 
 1. **`TurnResult.hadToolCalls`**：B3 落地，本文件只引用不实现。
 2. **Anthropic 客户端工具**：当前不执行。要接 `is_error` 输出，必须先接客户端工具，再进 `buildAnthropicRequestNow`。
-3. **usage / token 统计**：`Stopped` 事件带 usage，是否入 `OutputReport` 待定（成本面板需要）。
+3. **usage / token 统计**：`Stopped` 事件带 usage，**明确不入 `OutputReport`**（GG3）。
+   `OutputReport` 属输出域（"这条回复被怎么处理"），usage 属传输域（"花了多少 token"），跨域混入会破坏它的字段边界。
+   usage 归**日志 / 成本面板**：随 `Stopped` 打 `usage:prompt=<n> completion=<n> cache=<n>`，成本面板只读日志，不进报告。

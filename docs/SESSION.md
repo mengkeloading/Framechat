@@ -121,6 +121,16 @@ runCatching { current(butlerId).route(query, metas) }
 | `reason` | `candidates` | 含义 | 进熔断？ |
 |---|---|---|---|
 | `error` | 空 | 路由抛异常被框架吞掉 | ✅ `record("route_error")` |
+
+**两个名字是有意分开的（GG1），别当别名**：
+
+| 名称 | 所在层 | 类型 | 取值 |
+|---|---|---|---|
+| `error` | 框架 | `RouteResult.reason` 的枚举值 | 与 `empty`/`below_min`/`intent_filtered` 并列 |
+| `route_error` | App | 熔断器的事件名 | 传给 `CircuitBreaker.record(…)` |
+
+映射就一条：**`RouteResult.reason == "error"` ⟺ `record("route_error")`**。
+`empty` / `below_min` 等其它 reason **不**映射到任何熔断事件。实现时用一个常量表写死，不要散落在多处。
 | `empty` | 空 | 无可用模块（未启用/被过滤光） | ❌ 正常情况，不记 |
 | `below_min` / `intent_filtered` / … | 可空可非空 | 有候选但没过线 | ❌ |
 
