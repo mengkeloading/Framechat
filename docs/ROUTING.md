@@ -532,6 +532,49 @@ reference/**/*（递归所有文件，含 SKILL.md 以外的一切参考文档�
 
 ---
 
+## 8.2 会话级熔断与降级位（A → B 接口，缝 1）
+
+A 侧与 B 侧各有一堆「失败了怎么办」，但「现在是不是已经不可靠了」这个判断**只能有一处**。定在 A 侧。
+
+### 统计对象与阈值
+
+| 项 | 值 |
+|---|---|
+| 计数维度 | 会话级（`HookSession`），新会话重置 |
+| 统计的失败 | `route_error`（路由抛异常）、`index_failed`（索引任务失败）、`remediate_failed`（补救失败） |
+| 阈值 | **连续 2 次**（单条消息本来只有 3 轮工具预算，等到第 3 次已经废了） |
+| 熔断后半开 | **10 分钟**后放一个请求试探；成功清位，失败继续熔断 |
+
+### A → B 的唯一位
+
+```
+HookSession.degraded: Boolean = false
+  ├─ A 侧：熔断器在熔断期间置 true，半开成功后置 false
+  ├─ B 侧：**只读**——true 则输出 OutputDegraded，false / 无此位则永不输出
+  └─ 约束：B 侧不得自行计数、不得改该位、不得跳轮聚合（B-DESIGN §13）
+```
+
+### 单轮降级 ≠ OutputDegraded（关键约定）
+
+| 情形 | 表达 | 负责方 |
+|---|---|---|
+| 跨轮不可靠（已熔断） | `OutputDegraded` | A 侧置位，B 侧翻译成一句话 |
+| 单轮格式不达标 | `FormatNotMet` | B 侧 |
+| 单轮补救失败 | `RemediationFailed` | B 侧 |
+| 单轮回落原文 | `OutputFallback` | B 侧 |
+
+这一栏的目的是：**不让 B 侧自己发明「连续三次降级」这类判断**，否则 A/B 两处都会各自算一遍，结果对不上。
+
+### 日志
+
+```
+degrade:set session=<id> reason=<route_error|index_failed|remediate_failed> streak=2
+degrade:clear session=<id> after=<ms>
+route:skip reason=circuit_open
+```
+
+---
+
 ## 9. 日志
 
 ### 9.1 路由
@@ -694,3 +737,5 @@ skill:intent mentioned=<0|1> matched=<0|1> names=<...>
 | 不允许静默失败 | 每个状态转换都有 `index:*` 日志；FAILED 在面板可见 |
 | 用户输入 `[[` 转义 | 卡片文本若进入注入块，同样转义 |
 | 一份快照一轮 | 卡片向量在轮次开始时取一次，轮内不变 |
+| 降级位只由 A 侧写 | `HookSession.degraded` 由熔断器置位，B 侧只读（`OUTPUT.md` §4.2） |
+| Notice 单一载体 | A/B 两侧候选在 `OutputReport.notice` 合并，按 `OUTPUT.md` §4.2 优先级取一条 |

@@ -114,7 +114,7 @@
 
 **优先级**：`OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback`。
 
-**验收**：B8、B22；真机可见。
+**验收**：B8、B22、B27；真机可见。Notice 候选跨 A/B 两侧时，合并点只有一个（`OutputReport.notice`），按 `OUTPUT.md` §4.2 优先级取一条。
 
 **风险**：文案位置挤压正文。建议沿用 `processText` 样式，字号 `labelSmall`。
 
@@ -184,7 +184,7 @@
 | `OutputReport` | 需要能重建：**不落库**则只能在当前会话内存里；跨会话显示"未记录" |
 | `ChatViewModel.kt` | 维护 `turnId → OutputReport` 的最近 N 条内存表（N=20） |
 
-**验收**：B23；四行信息齐全，缺数据显示"未记录"。
+**验收**：B23、B26；四行信息齐全，缺数据显示"未记录"；`推断`行须带 `usedSource`（inference / route / none），不得只显示一个技能名。
 
 **风险**：依赖 A 侧 `route:turn`。A 侧未落地时，前两行显示"未记录"，不影响功能。
 
@@ -229,6 +229,8 @@ ALTER TABLE messages ADD COLUMN contentKind TEXT NOT NULL DEFAULT 'text'
 | B16b（新增）、B17（**修改**：原有“空 args → {}”保留，新增“非法 args 不归零”） | 框架 | B0 |
 | B20（改写整体替换） | VM 逻辑 | B0 |
 | B23（两行分列） | VM 逻辑 | B6 |
+| B26、B27（usedSource / Notice 合并） | 框架 | B2、B6 |
+| B28（降级位只读） | 框架 | B2 |
 | B25（迁移） | Room | B5 |
 
 ---

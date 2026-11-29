@@ -187,19 +187,29 @@ B 侧要新增（按需，不全做）：
 | `OutputDegraded(reason)` | 见 §8 | "当前采用更稳妥的处理方式" |
 | `OutputFallback` | 正文被 HIDE 删光且无过程块 → 回落原文 | "已恢复原始回答" |
 
-约束：**一条回复最多 1 条 Notice**；多条时按优先级取（`OutputDegraded` > `RemediationFailed` > `FormatNotMet` > `OutputFallback`）。理由是 UI 只能放一行。
-
-**`OutputDegraded` 的触发条件（AA3）**——B 侧**不判断、不计数、不跨轮保存**，只读 A 侧置的位：
+约束：**一条回复最多 1 条 Notice**；多条时按优先级取一条。优先级（缝 3）：
 
 ```
-HookSession.degraded == true    ← A 侧熔断器在熔断期间置位（见 ROUTING.md §8/§13）
+OutputDegraded（A 侧熔断）
+  > AttachmentsSkipped（A 侧输入）
+  > RemediationFailed（B 侧补救）
+  > FormatNotMet（B 侧格式）
+  > OutputFallback（B 侧回落）
+```
+
+**为什么会跨 A/B 两侧**：附件跳过是输入阶段知道的，只有落到这条消息上才能显示；熔断位是 A 侧置的。所以载体只能有一个——`OutputReport.notice` 是唯一合并点，A 侧产生的候选作为管线输入传进来，**由 B 侧按上表取一条**；两边各自往 UI 推一条会导致重复显示。
+
+**`OutputDegraded` 的触发条件（缝 1 / AA3）**——接口定义在 `ROUTING.md` §8.2，本节只留约定：
+
+```
+HookSession.degraded == true    ← A 侧熔断器置位（计数、阈值、半开均归 A 侧）
   → 本轮输出 OutputDegraded，文案「当前采用更稳妥的处理方式」
   → B 侧不改该位、不累加、不写入任何持久化
 HookSession.degraded == false / 无此位
   → B 侧永不产出 OutputDegraded
 ```
 
-这条是为了让 B 侧保持无状态：**连续降级的感知由 A 侧算，B 侧只负责把“现在是降级模式”翻译成一句话**。A 侧未实现该位时，此 Notice 不会出现，不影响其他分支。
+**单轮失败不用它**：格式不达标 / 补救失败 / 回落全文分别用 `FormatNotMet` / `RemediationFailed` / `OutputFallback`。`OutputDegraded` 只表达“跨轮不可靠”（已熔断），判断权全在 A 侧。
 
 ### 4.3 注解（OutputReport）
 
@@ -213,7 +223,8 @@ data class OutputReport(
     val hidden: Int,                 // ③ HIDE 删掉的段数
     val expands: List<String>,       // ③ 请求展开的标签
     val usedDeclared: List<String>,  // ③ 模型自称用了什么（仅记录，不采信）
-    val usedInferred: String?,       // 由 UsageInference 推断
+    val usedInferred: String?,       // 推断结果：UsageInference 优先，回退 route.selected
+    val usedSource: String,          // inference / route / none（缝 2）
     val formatMissing: List<String>, // ④ 缺的 required（按模块）
     val remediated: String?,         // ⑤ ok / replaced / still_missing / error
     val remediateCalls: Int,
@@ -223,6 +234,16 @@ data class OutputReport(
 ```
 
 它由 `HookRunner` 产出，`ChatViewModel` 只负责展示与落库外的副作用（记忆负反馈、日志）。**注解不是给用户的，是给"下一步"的**：用户看一行提示，调试看全量。
+
+**`usedInferred` 的取值规则（缝 2）**——两个来源不能混用，必须带出处：
+
+| 优先级 | 来源 | `usedSource` | 何时用 |
+|---|---|---|---|
+| 1 | `UsageInference.infer(loaded)` | `inference` | 推断得出非空结果 |
+| 2 | A 侧 `route:turn` 的 `selected`（多个时取 top1） | `route` | 推断不可用（未启用模块 / 空结果） |
+| 3 | — | `none` | 两者都无 → UI 显示“未记录” |
+
+为何不能直接用 `top1`：A 侧选的是“路由认为该用”，推断的是“模型实际用了”。两者可不一致（选了 A 但模型用了 B），合并展示会骗人。
 
 ### 4.4 过程块摘要行
 
@@ -245,7 +266,7 @@ data class OutputReport(
 
 | 问题 | 数据来源 | 当前可用性 |
 |---|---|---|
-| 用了什么技能 | A 侧 `route:turn` 的 `top1` + `selected` | ✅ 日志有，UI 无 |
+| 用了什么技能 | `OutputReport.usedInferred` + `usedSource`（inference 优先，回退 route；见 §4.3）；路由侧原始数据在 A 侧 `route:turn` | ✅ 日志有，UI 无 |
 | 为什么用它 | `route:turn` 的 `confidence` / `gap` / `reason` / `card` 状态 | ✅ ROUTING 设计已定义，尚未实现 |
 | 改写了什么 | `OutputReport.rewritten` / `hidden` / `remediated` | 🟡 只有 DEBUG 日志 |
 
@@ -386,6 +407,9 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B21 | `HIDE` 作用于过程块 → 记 `ignored`，过程块原文不变（与 B11 分开测） | 框架 |
 | B22 | 回落原文时记 `output:fallback`，且 Notice 按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` 取一条 | 框架 |
 | B23 | 长按菜单展示两行：`声明`（标未采信）与 `推断`，不得合并成一行 | VM 逻辑 |
+| B26 | `usedInferred` 带 `usedSource`：inference 优先，回退 route.selected，都无则 `none` + “未记录” | 框架 |
+| B27 | 同一轮 A 侧与 B 侧都有 Notice 候选 → 只输出一条，按 §4.2 优先级 | 框架 |
+| B28 | `HookSession.degraded=true` 时输出 `OutputDegraded`；B 侧不修改该位（只读断言） | 框架 |
 | B24 | `content_kind=protocol_only` 必有过程块或 report；渲染空白时必须打 `output:render_blank`，不得静默 | VM + 框架 |
 | B25 | 迁移 25→26：旧消息全部为 `text`；新增列默认值生效 | Room（Robolectric） |
 
