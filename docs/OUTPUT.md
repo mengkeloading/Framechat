@@ -291,6 +291,7 @@ output:rewrite id=<id> module=<id> len_before=<n> len_after=<n>
 output:hide id=<id> segments=<n>
 output:expand id=<id> names=[...]
 output:format id=<id> module=<id> missing=[...] any_used=<0|1>
+output:tool_error id=<id> name=<name> raw_len=<n>
 output:remediate id=<id> status=<ok|replaced|still_missing|error> calls=<0|1>
 output:notice id=<id> kind=<...>
 output:fallback id=<id> reason=<hided_all_no_blocks>
@@ -390,7 +391,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 3. **"这条回复是怎么来的"入口放哪**：长按菜单 vs 气泡角标。前者不打扰，后者更易发现。
 4. **`OutputReport` 是否落库**：当前决定不落。若用户反馈"重启后看不到解释"，再考虑存 JSON 到消息表（需要迁移）。
 5. **`USED` 声明彻底删除还是保留记录**：现在保留 meta 但忽略。建议保留——它是免费的诊断信号，只是不能用于判断。
-6. **改写引起的正文跳变**：接受一次性替换，还是加 `Notice` + 折叠原文？当前倾向接受（跳变发生在流结束后，频率低），但需真机看一次实际观感。
+6. **改写引起的正文跳变**：见 §2.2 第 5 条（不再重复描述）。
 
 ---
 
@@ -401,7 +402,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | 阶段 | 内容 | 行为变化 |
 |---|---|---|
 | B0 | `OutputReport` + 管线收口 + 非法工具 JSON 回传 | **有**（仅工具失败路径） |
-| B1 | 线上日志 `output:*` | 无 |
+| B1 | 线上日志 `output:*` | **无用户可见变化；线上日志新增** |
 | B2 | `Notice` 接线 | 有 |
 | B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） |
 | B4 | 内容/过程分层 + 折叠行 | 有（展示） |

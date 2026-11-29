@@ -13,7 +13,7 @@
 四条不变量（任何一步都不许破）：
 
 1. **正文不会变空**：允许空正文的唯一条件是 `protocol_only`，且必须有过程块或 report。
-   - **边界情况（X5）**：**流式中断/出错不算违反本不变量**。此时正文 = 已收到的部分（允许为空），消息状态为 `ERROR`/`STOPPED`，必须有 `Notice` 或错误条；**不得**因此写成 `protocol_only`（那是「指令消费完」的意思，不是「流断了」）。
+   - **边界情况（X5）**：**流式中断/出错不算违反本不变量**。此时正文 = 已收到的部分（允许为空），消息状态为 `ERROR`/`STOPPED`，**必须显式告知（`Notice` 或错误条，告知形式见 `B-DESIGN.md` §7）**；**不得**因此写成 `protocol_only`（那是「指令消费完」的意思，不是「流断了」）。
    - 也就是说：`protocol_only` 只描述一种原因，不能当垃圾桶。
 2. **过程块只折叠不删除**：原文长度 = 收到长度。
 3. **B 不碰增量**：改写只在流结束后对组装结果做一次。
@@ -45,7 +45,7 @@
 | 阶段 | 内容 | 行为变化 | 依赖 |
 |---|---|---|---|
 | B0 | `OutputReport` + 管线收口到 `HookRunner` + 非法工具 JSON 失败回传 | **有**（仅工具失败路径） | — |
-| B1 | 线上日志 `output:*` | 无 | B0 |
+| B1 | 线上日志 `output:*` | **无用户可见变化；线上日志新增** | B0 |
 | B2 | `Notice` 接线（含 `OutputFallback`） | 有（气泡下方小字） | B0 |
 | B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） | B0 |
 | B4 | 内容/过程分层 + 折叠行（`ToolUse.kind`） | 有（展示） | B0 |
@@ -70,12 +70,12 @@
 | `framework/hook/ModuleDispatcher.kt` | 把 `checkFormats` / `judgeOutput` 的返回值暴露出来（现在是 `onFormatCheck` 回调 + 日志） |
 | `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`（**只做状态位**）；`toJson()`（OpenAI 形状）**永不输出该字段**。Anthropic 的 `is_error` 由 `tool_result` 组装点输出——该组装点**当前不存在**（见下一行） |
 | `framework/core/ChatEngine.kt` | 工具轮：解析失败的调用返回 `{"INVALID_JSON": raw}` + `isError=true`，不抛、不丢；记 `output:tool_error` |
-| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**：Anthropic 通道目前不执行也不存客户端 `tool_use`（见 `AnthropicStreamParser.kt:157`），所以没有 `tool_result` 可组。接入客户端工具时，在此处按 `Message.isError` 输出 `is_error: true` |
+| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**（原因与行号引用统一见 `OUTPUT.md` §2.2 第 7 条，本节不重复）。接入客户端工具时，在此处按 `Message.isError` 输出 `is_error: true` |
 | `ChatViewModel.kt`（B 段，约 3186–3213） | 改为调 `hookRunner.outputTurn(...)`，拿报告；补救调用暂留 VM |
 
 **注意**：B0 只搬结构，不改展示分支。`FormatRemediation` 仍在 VM 里调（⑤ 的搬迁放 B7 之外单独评估）。但 **非法工具 JSON 的失败回传属于 B0**：它不需要新架构，只是现在出错会被 `ErrorMapper` 映射成一段错误字符串，模型分不清是「参数解析失败」还是「工具自己拒绝」。
 
-**验收**：既有框架断言 **1037 条一条不得减少或修改**；新增断言（B16b 等）单列计数，总数 = 1037 + 新增。若某个旧断言因行为变更而失败，**先确认它是不是在断言错误行为**（例如旧断言期望“出错被映射成错误字符串”），改断言必须在提交信息里写明理由，不得静默调整。
+**验收**：既有框架断言 **1037 条中除 B17 外不得减少或修改**；B17 的修改理由见 §5；新增断言（B16b 等）单列计数，总数 = 1037 + 新增。若其它旧断言因行为变更而失败，先确认它是不是在断言错误行为（例如旧断言期望“出错被映射成错误字符串”），改断言必须在提交信息里写明理由，不得静默调整。
 
 **风险**：`HookRunner` 与 `ModuleDispatcher` 的构造参数会变（`onFormatCheck` 的去留）。改签名要同步 `App.kt:276` 的装配。
 
@@ -210,6 +210,8 @@ ALTER TABLE messages ADD COLUMN contentKind TEXT NOT NULL DEFAULT 'text'
 ---
 
 ## 5. 测试映射（B1–B25）
+
+编号约定：**`B16b` 是 B16 的补充条目，不是独立编号**（插在 B16 与 B17 之间），其余断言均为纯数字编号。
 
 | 断言 | 落在哪 | 阶段 |
 |---|---|---|
