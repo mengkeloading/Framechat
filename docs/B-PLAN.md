@@ -25,7 +25,7 @@
 
 | 已有 | 位置 | 本计划怎么用 |
 |---|---|---|
-| `MessageEntity.originalContent` | `db/Entities.kt:157` | **改写前的原文**。现在只给补救用；B 钩子发生 `Rewrite` 时也写它，复用现成折叠 UI（`MessageList.kt:1107` 的"查看原回答"） |
+| `MessageEntity.originalContent` | `db/Entities.kt:157` | **改写前的原文**。现在只给补救用；B 钩子发生 `Rewrite` 时也写它，复用现成折叠 UI（`MessageList.kt:1107` 的"查看原回答"）。**注意：这是消息级折叠**（整条原回答），与 B4 的**块级折叠**（单个 Thinking / ToolUse）是两套 UI，不要混用 |
 | `MessageEntity.receipt` | `db/Entities.kt:166` | 调试回执，已排除出上下文（`ChatViewModel.kt:1062`）。**不复用**给协议消息——语义不同，见 §4 |
 | `ReplyBlock`（Text/Thinking/ToolUse/SearchResult/FetchResult） | `net/ReplyBlock.kt` | 过程块分层的载体；文件处理用 `ToolUse.kind` 扩展，不新增块类型 |
 | `StreamEvent`（11 种） | `net/StreamEvent.kt` | 增量契约已有事件；B 侧不改它 |
@@ -45,7 +45,7 @@
 | 阶段 | 内容 | 行为变化 | 依赖 |
 |---|---|---|---|
 | B0 | `OutputReport` + 管线收口到 `HookRunner` + 非法工具 JSON 失败回传 | **有**（仅工具失败路径） | — |
-| B1 | 线上日志 `output:*` | **无用户可见变化；线上日志新增** | B0 |
+| B1 | 线上日志 `output:*` | **无用户可见变化；新增线上日志（属可观测行为变更）** | B0 |
 | B2 | `Notice` 接线（含 `OutputFallback`） | 有（气泡下方小字） | B0 |
 | B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） | B0 |
 | B4 | 内容/过程分层 + 折叠行（`ToolUse.kind`） | 有（展示） | B0 |

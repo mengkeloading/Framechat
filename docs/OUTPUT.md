@@ -118,7 +118,7 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
        is_error = true
   → 禁止：静默丢弃该调用、跳过回传、把 args 归零为 {}
   → 禁止：把异常抛到上层中断整轮管线
-  → 记 output:tool_error name=<name> raw_len=<n>
+  → 记 output:tool_error id=<id> name=<name> raw_len=<n>
 ```
 
 **职责边界（X2 / X4）**——三处分工，不得混写：
@@ -402,7 +402,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | 阶段 | 内容 | 行为变化 |
 |---|---|---|
 | B0 | `OutputReport` + 管线收口 + 非法工具 JSON 回传 | **有**（仅工具失败路径） |
-| B1 | 线上日志 `output:*` | **无用户可见变化；线上日志新增** |
+| B1 | 线上日志 `output:*` | **无用户可见变化；新增线上日志（属可观测行为变更）** |
 | B2 | `Notice` 接线 | 有 |
 | B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） |
 | B4 | 内容/过程分层 + 折叠行 | 有（展示） |
@@ -420,4 +420,4 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | 主要成本 | 一次性索引（模型调用） | 补救调用（每次最多 1 次） |
 | 失败容忍 | 低置信 = 不注入 | 任何失败 = 保留原文 |
 | 可解释性 | 已有日志，缺 UI | 有零碎材料，缺汇总 |
-| 成熟度 | 高（打标待落地） | 低（机械部分齐、语义未闭环） |
+| 成熟度 | 高（打标待落地） | 中低（按能力面加权：机械 8/10、语义闭环 3/10、可解释性 2/10、可观测 2/10） |
