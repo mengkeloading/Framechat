@@ -51,7 +51,9 @@
 3. 不允许两边都写 25 → 26，也不允许留空号。
 
 加固（防止将来跳号）：
-- CI 断言：`AppDatabase.version - 1 == MIGRATIONS.size + 初始版本`（按现有 2→3 起始口径换算），跳号即失败；
+
+- **不变式**：`MIGRATIONS.size == AppDatabase.version - MIN_SUPPORTED_VERSION`，其中 `MIN_SUPPORTED_VERSION = 2`（迁移链从 `MIGRATION_2_3` 开始）。
+  代入当前值：`23 == 25 - 2` ✓；加一次迁移 `24 == 26 - 2` ✓；再加一次 `25 == 27 - 2` ✓。
 - 每加一次迁移，必须同时加一条"从上一版升级"的 Robolectric 测试。
 
 ---
@@ -150,16 +152,23 @@ INSERT OR IGNORE INTO message_tags(messageId, tagId, isPrimary)
 → log("recall:exact tag=… archived=1")
 ```
 
-**"仅名字"的形态写死（CC3）**——不许实现者自选：
+**"仅名字"的形态写死**——**不新增字段、不改签名**，复用 `RecallHit.depth`（该字段已存在，取值含 `archived`）：
 
 ```
-detail.text     = 标签名（不含摘要、不含原文、不含"相关内容"列表）
-detail.nameOnly = true          ← 新增字段，默认 false
-渲染            = 名字 + 「（已归档）」
-kind            = EXACT（不新增 kind，避免下游 when 分支漏改）
+RecallHit.text         = 标签名（不含摘要、不含原文）
+RecallHit.summary      = null
+RecallHit.fallbackText = ""
+RecallHit.depth        = "archived"      ← 渲染层据此加「（已归档）」
+RecallResult.reason    = EXACT（不新增 kind，避免下游 when 分支漏改）
 ```
 
-不复用提及层，是因为两者语义不同：提及层是"顺带一提"，归档精确命中是"你点名了，但我只剩名字"，后者要多一个「（已归档）」让用户知道为什么没细节。
+**改动点**（上一版的"改动点"表漏了这两处，DD2）：
+
+| 文件 | 动作 |
+|---|---|
+| `framework/memory/LayeredRecall.kt` | `exactMatch` 命中后按 `TagStrength.current(tag, now) < ARCHIVE_BELOW` 走归档分支：只给名字、`depth="archived"`、`summary=null`、`fallbackText=""`；**函数签名不变** |
+| `ui/chat/ChatScreen.kt` / 渲染 `RecallHit` 的地方 | `depth=="archived"` 时追加「（已归档）」 |
+| `framework/memory/LayeredRecall.kt` | 日志改为 `recall:exact tag=… archived=1`（未归档时保留原格式） |
 
 **测法写死（CC4）**：
 
@@ -168,24 +177,25 @@ val tag = tag(name = "Kotlin 协程", strength = 0.05f)
 val r = LayeredRecall.recall(
     text = "Kotlin 协程 怎么用", query = vec, tags = listOf(tag),
     summaryOf = { "这是摘要文本" },
-    recentOf = { listOf(item("这是原文")) },
+    recentOf = { listOf(MemoryItem("user", "这是原文")) },
     log = { logs += it },
 )
 // 1 只返回一条，且 text 严格等于标签名
-eq(r.items.size, 1)
-eq(r.items[0].text, "Kotlin 协程")
+eq(r.hits.size, 1)
+eq(r.hits[0].text, "Kotlin 协程")
 // 2 摘要与原文都没进来
-check(!r.items[0].text.contains("摘要文本") && !r.items[0].text.contains("这是原文"))
-// 3 标记位与日志
-check(r.items[0].nameOnly)
+check(!r.hits[0].text.contains("摘要文本") && !r.hits[0].text.contains("这是原文"))
+check(r.hits[0].summary == null && r.hits[0].fallbackText.isEmpty())
+// 3 depth 与日志
+eq(r.hits[0].depth, "archived")
 check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 ```
 
-再补一条**注入层**断言（防止渲染层把它们加回来）：用同一 `RecallResult` 走 `HookRunner.withBlocks`，断言输出不含 `摘要文本` / `这是原文`。
+再补一条**注入层**断言：用同一 `RecallResult` 走 `HookRunner.withBlocks`，断言输出含标签名、含「（已归档）」、不含 `摘要文本` / `这是原文`。
 
 ### 验收
 
-- **M6** 见 §4 测法：`text == 标签名`、不含摘要/原文、`nameOnly=true`；注入层再验一次不含摘要/原文。
+- **M6** 见 §4 测法：`text == 标签名`、`summary == null`、`fallbackText` 为空、`depth == "archived"`；注入层再验含「（已归档）」且不含摘要/原文。
 - **M7** 同样情况日志含 `archived=1`。
 - **M8** 强度 0.09（未归档）→ 行为与现在一致。
 
@@ -215,7 +225,19 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 2. 在 `MEMORY.md` 与本节写死换算表（两套阈值的对应关系）。
 3. 新增断言把映射固定下来，防止将来改阈值时两处漂移。
 
-区间一律**左闭右开**；边界值归属由代码里的比较符定死（`<` 归低档，`>=` 归高档）：
+区间一律**左闭右开**；边界值归属由代码里的比较符定死（`<` 归低档，`>=` 归高档）。
+
+先给区间归属，避免只看边界值表时对 0.08–0.2 段猜测：
+
+| 强度区间 | `depthOf` | `displayLevel` |
+|---|---|---|
+| `s < 0.08` | `archived` | L4 |
+| **`0.08 ≤ s < 0.2`** | `name_only` | **L4**（0.2 才进 L3） |
+| `0.2 ≤ s < 0.5` | `name_only` | L3 |
+| `0.5 ≤ s < 1.5` | `summary` | L2 |
+| `s ≥ 1.5` | `full` | L1 |
+
+下面是逐值断言表（M10 用）：
 
 | 强度值 | `depthOf` | `displayLevel` | 归属说明 |
 |---|---|---|---|
@@ -240,7 +262,17 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 
 ### 验收
 
-- **M11** 新建标签后 `mentions` 非空（至少含名字本身）。
+- **M11** 新建标签后 `mentions` 非空，且切词口径**只允许一套**：
+
+```
+复用 LayeredRecall 内部用于「名字精确匹配」的那个切词函数（提为 internal 供 Tagger 调用），
+不得为 mentions 另写一套正则或分隔符。
+
+断言：名字 "Kotlin 协程" → mentions 含 "Kotlin" 与 "协程"；
+     不含空串；每项长度 2..NAME_LIMIT(20)；总数 ≤ 5。
+```
+
+也就是说 `mentions` 与"精确召回命中"必须由**同一个函数**决定，否则会出现"能召回到、但没进提及层"的错位。
 - **M12** 摘要生成后 `mentions` 被覆盖为摘要版本（不是取并集）。
 
 ---
