@@ -795,17 +795,26 @@ class ChatViewModel(
     /** 当前管家 id，供输入栏显示对应图标。 */
     val butlerId: String get() = stored.butlerId
 
-    /** ⚛ 面板：思考档位 = deep_think 模块是否启用。 */
-    val thinkingModuleOn: Boolean get() = stored.enabledModules.contains("deep_think")
+    /** ⚛ 面板：思考档位接的是会话级 reasoningLevel，不是模块开关。 */
+    val thinkingLevel: ReasoningLevel get() = settings.reasoningLevel
+
+    /** 改档位：和输入栏那个思考胶囊走同一条路径。 */
+    fun setThinkingLevel(level: ReasoningLevel) {
+        if (level == settings.reasoningLevel) return
+        updateSettings(settings.copy(reasoningLevel = level))
+    }
+
+    /** ⚛ 面板：智能搜索。渠道自动联网时开关应禁用。 */
+    val webSearchOn: Boolean get() = webSearch
+
+    val webSearchCanToggle: Boolean get() = supportsWebSearch && !automaticWebSearch
+
+    fun toggleWebSearchFromPanel() {
+        toggleWebSearch()
+    }
 
     /** ⚛ 面板：标签记忆开关。 */
     val memoryModuleOn: Boolean get() = stored.memoryEnabled
-
-    fun setThinkingModule(on: Boolean) {
-        viewModelScope.launch {
-            runCatching { settingsStore.setModuleEnabled("deep_think", on) }
-        }
-    }
 
     fun setMemoryModule(on: Boolean) {
         viewModelScope.launch {

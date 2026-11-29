@@ -30,6 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1732,9 +1733,12 @@ fun ChatScreen(
 
                 if (atomPanel) {
                     AtomPanel(
-                        thinkingOn = vm.thinkingModuleOn,
+                        webSearchOn = vm.webSearchOn,
+                        webSearchToggleable = vm.webSearchCanToggle,
+                        onWebSearch = { vm.toggleWebSearchFromPanel() },
+                        thinkingLevel = vm.thinkingLevel,
+                        onThinkingLevel = { vm.setThinkingLevel(it) },
                         memoryOn = vm.memoryModuleOn,
-                        onThinking = { vm.setThinkingModule(it) },
                         onMemory = { vm.setMemoryModule(it) },
                         onDismiss = { atomPanel = false },
                     )
@@ -2285,15 +2289,18 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
 /**
  * ⚛ 四项面板。
  *
- * 两个未开放项保留在列表里而不是隐藏：用户需要知道这里将来有什么，
- * 藏起来会让人以为功能缺失；灰掉、点了没反应，才是明确的「还没做」。
+ * 三项是真的（搜索、思考档位、记忆），一项待接（压缩）。
+ * 未接入的行保留但置灰 —— 用户能看出这里将来有什么，而不是以为功能缺失。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AtomPanel(
-    thinkingOn: Boolean,
+    webSearchOn: Boolean,
+    webSearchToggleable: Boolean,
+    onWebSearch: () -> Unit,
+    thinkingLevel: ReasoningLevel,
+    onThinkingLevel: (ReasoningLevel) -> Unit,
     memoryOn: Boolean,
-    onThinking: (Boolean) -> Unit,
     onMemory: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2303,22 +2310,77 @@ private fun AtomPanel(
         sheetState = sheetState,
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            AtomRow(title = "🔍 智能搜索", enabled = false, checked = false, onChange = null)
-            HorizontalDivider()
             AtomRow(
-                title = "🧠 思考档位",
-                enabled = true,
-                checked = thinkingOn,
-                onChange = onThinking,
+                title = "🔍 智能搜索",
+                subtitle = if (webSearchToggleable) {
+                    "让模型联网搜索后再回答"
+                } else {
+                    "当前渠道由服务端自动决定是否联网"
+                },
+                checked = webSearchOn,
+                enabled = webSearchToggleable,
+                onToggle = onWebSearch,
             )
             HorizontalDivider()
-            AtomRow(title = "📦 上下文压缩", enabled = false, checked = false, onChange = null)
+
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Text("🧠 思考档位", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "控制模型输出推理过程的详细程度",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        ReasoningLevel.OFF to "关闭",
+                        ReasoningLevel.LOW to "低",
+                        ReasoningLevel.HIGH to "高",
+                        ReasoningLevel.MAX to "最大",
+                    ).forEach { (level, label) ->
+                        val selected = thinkingLevel == level
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                                )
+                                .clickable { onThinkingLevel(level) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 13.sp,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider()
+
+            AtomRow(
+                title = "📦 上下文压缩",
+                subtitle = "在上下文统计里手动触发",
+                checked = false,
+                enabled = false,
+                onToggle = null,
+            )
+            HorizontalDivider()
+
             AtomRow(
                 title = "🏷 标签记忆",
-                enabled = true,
+                subtitle = "记住跨会话的话题",
                 checked = memoryOn,
-                onChange = onMemory,
+                enabled = true,
+                onToggle = { onMemory(!memoryOn) },
             )
         }
     }
@@ -2327,41 +2389,42 @@ private fun AtomPanel(
 @Composable
 private fun AtomRow(
     title: String,
-    enabled: Boolean,
+    subtitle: String,
     checked: Boolean,
-    onChange: ((Boolean) -> Unit)?,
+    enabled: Boolean,
+    onToggle: (() -> Unit)?,
 ) {
+    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (enabled && onChange != null) {
-                    Modifier.clickable { onChange(!checked) }
-                } else {
-                    Modifier
-                }
+                if (enabled && onToggle != null) Modifier.clickable { onToggle() } else Modifier
             )
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-            },
-            modifier = Modifier.weight(1f),
-        )
-        if (enabled && onChange != null) {
-            androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
-        } else {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = "未开放",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                text = title,
+                fontSize = 16.sp,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else dim,
             )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                } else {
+                    dim
+                },
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (enabled && onToggle != null) {
+            androidx.compose.material3.Switch(checked = checked, onCheckedChange = { onToggle() })
+        } else {
+            Text("未开放", fontSize = 12.sp, color = dim)
         }
     }
 }
