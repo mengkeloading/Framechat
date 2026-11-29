@@ -1,0 +1,317 @@
+# 输出侧（B 侧）设计
+
+状态：设计稿，未实现。
+适用范围：`framework/hook` 的输出链路、`framework/directive`、`framework/entity/Notice`，以及 `ChatViewModel` 中"展示 + 落库"的那一份文本。
+上位文档：`docs/ARCHITECTURE.md`（分层）、`docs/ROUTING.md`（A 侧 / 输入侧，已完成）。
+
+---
+
+## 0. 一句话
+
+**A 侧把人的意图翻译成模型能消化的上下文；B 侧把模型的原始输出翻译成人能验的形态。**
+
+"能验"是判据：一条回复必须能回答三个问题——**用了什么技能、为什么用它、被框架改写过什么**。今天只答得出第三个的一半。
+
+---
+
+## 1. 现状盘点（事实）
+
+| 能力 | 现状 | 代码事实 |
+|---|---|---|
+| B 钩子改写 | ✅ 有 | `HookBResult`：`Pass` / `Rewrite` / `Invoke`；`ModuleDispatcher.dispatchOutput` |
+| 工具轮次跳过 B | ✅ 有，但脆弱 | `ChatViewModel` 的 `toolTurn = pendingImageTool \|\| generatedImageAttached \|\| imageToolFailed`，注释写明"依赖「生图是当前唯一工具」这一事实" |
+| 指令处理 | ✅ 有 | `HIDE`（包裹删除）、`USED`（收进 meta，受 `UsageWhitelist` 约束）、`EXPAND`（最多 2 个） |
+| 格式检查 | 🟡 只记录 | `FormatCheckResult(marks, required, missing, anyUsed, ok, noFormatAtAll)`；`dispatchOutput` 里 `checkFormats` 之后**不做任何事** |
+| 输出质检 | 🟡 只记日志 | `OutputJudge` 三条规则：`repeat`（15 字窗口复述）、`vague`（需模块声明 `no_vague`）、`boilerplate`；结果只进 `onDebug` |
+| 格式补救 | 🟡 在 VM 里、且只在 DEBUG 有日志 | `FormatRemediation`（`MAX_ATTEMPTS = 1`，四段消息）由 VM 直接调 `chatApi.streamChat`；`remediate:*` 日志全在 `BuildConfig.DEBUG` 内 |
+| 使用声明 | 🔴 声明被丢弃 | 模型写的 `[[!USED:…]]` 进 meta 后**忽略**；实际用 `UsageInference.infer(loaded)`，且只在 DEBUG 打印 |
+| 用户可见提示 | 🔴 `Notice` 零引用 | `entity/Notice.kt` 只有 `AttachmentsSkipped` / `NoSendableMessages`，全仓库无人构造 |
+| 思考内容呈现 | ✅ 有（Android 侧） | `ReplyBlock` 时间线（Text / Thinking / Search…）；`reasoning_content` 不回传上游（硬约束 2） |
+| 错误映射 | ✅ 有 | `ErrorMapper.map` / `retryable` |
+
+**结论**：B 侧的"机械部分"齐了，缺的是**语义闭环**——检查结果不参与决策、提示不进 UI、声明不可信、可解释性只存在于日志里。
+
+---
+
+## 2. 边界：B 侧做什么、不做什么
+
+做：
+
+1. 把模块产出的原始文本变成展示/落库的那一份（**改写**）
+2. 把框架自己的判断变成用户能读的一行话（**提示**）
+3. 把已有材料整理成可追溯的结构（**注解**：用了什么、为什么、改了什么）
+4. 在"格式不达标"时做**有上限的补救**（不重答，只重排）
+
+不做：
+
+| 不做 | 理由 |
+|---|---|
+| 判断回答正确性 | 没有 ground truth；判断正确性等于再问一次模型，成本与不确定性都更高 |
+| 重写内容、补事实 | 那是重新生成，属于 A 侧新一轮输入，不是 B 侧 |
+| 在有 `tool_calls` 的轮次改写 | 硬约束 4：会断工具回环 |
+| 修改落库的历史消息之外的东西 | 历史是事实，B 只作用于"这一次的展示 + 落库" |
+| 让模型自己声明用了什么 | `[[!USED]]` 实测 0/6，已进负面清单；改为框架侧推断 |
+| 让指令走 B 钩子 | B 是模块内容变换（可替换），指令是框架控制流（协议）。模块能看到/删除协议标记会破坏契约 |
+| 把过程块拆成独立消息 | 会波及排序、分支 fork、编辑重发、压缩覆盖 slot；本轮目标是「正文正常显示、过程折叠」，留在同一条消息内就够 |
+
+### 2.1 内容与过程分层（同一条消息内）
+
+三层，缺一不可：
+
+| 层 | 内容 | 默认状态 | 是否落库 | 渲染位置 |
+|---|---|---|---|---|
+| **内容** | `ReplyBlock.Text`（正文、引用角标、代码块） | 展开 | 是 | 气泡主体 |
+| **过程** | `Thinking`、`ToolUse`、`SearchResult`、`FetchResult`、文件处理 | 折叠（一行摘要，可展开） | 是，**原文不截断** | 气泡下方折叠行 |
+| **诊断** | judge / 格式检查 / `OutputReport` | 不进主 UI | 否 | 长按菜单 |
+
+**不提升为独立消息**：过程块仍在同一条消息的 `timeline` 里，只改渲染（折叠行），不动数据结构。这样排序、分支、重发、压缩覆盖全部不受影响。
+
+**文件处理复用 `ToolUse`，不新增块类型**：
+
+```kotlin
+ToolUse(kind = "tool" | "file_op" | "export", ...)
+```
+
+`ReplyBlock` 是 `@Serializable` 且已落库，新增类型要处理旧消息反序列化；加一个枚举字段则零迁移。
+
+**三条硬规则**：
+
+1. **折叠 ≠ 删除**。过程块原文长度 = 收到长度；`HIDE` 只允许删除正文里的套话，且必须记账（`hidden=<n>`）。
+2. **过程块不得被正文改写污染**。B 钩子只改 `ReplyBlock.Text`，不得动 `Thinking` / `ToolUse` 的原文。
+3. **`HIDE` 不能删过程块**。它只作用于正文；对过程块执行 `HIDE` 应记 `ignored`。
+
+---
+
+## 3. 固定管线（顺序不可换）
+
+```
+上游流结束
+  → ① 工具轮次判定（有 tool_calls：跳过 ②④⑤，只做 ⑥）
+  → ② B 钩子（模块改写：Rewrite 替换正文；Invoke 转调）
+  → ③ 指令处理（HIDE / USED / EXPAND，剥标记、取 meta）
+  → ④ 格式检查（逐模块：marks / required / missing）
+  → ⑤ 格式补救（仅当 ④ 不达标，最多 1 次模型调用；失败保留原文）
+  → ⑥ 组装输出报告 + 内容/过程分层（§2.1）
+  → ⑦ 展示 + 落库（两者同一份文本，除 HIDE 掉的套话）
+```
+
+**为什么 ④ 必须在 ② 之后**：模块改写可能引入或破坏格式标记，检查必须针对最终正文。今天的实现顺序正是如此（`computeOutput` → `checkFormats`），但 ⑤ 在 VM 里，与 ⑥ 脱节。
+
+**为什么 ⑤ 在一次调用封顶**：`FormatRemediation.MAX_ATTEMPTS = 1`。两次补救的边际收益远低于成本，且会拉长首字到终稿的延迟。
+
+---
+
+## 4. 三类产物
+
+### 4.1 正文（改写）
+
+沿用 `HookBResult`。不新增返回类型——模块契约已经稳定，加类型会波及 19 个模块、`ModuleDispatcher`、`HookRunner` 与 1037 条断言。
+
+### 4.2 提示（Notice）
+
+`Notice` 是内层唯一允许产出的"用户可见文字"，只给原因，措辞由外层 `Res.get` 决定。
+
+现有两项（零引用）：
+
+```kotlin
+AttachmentsSkipped(reason, count)   // UNSUPPORTED / UNREADABLE / NO_VISION
+NoSendableMessages
+```
+
+B 侧要新增（按需，不全做）：
+
+| Notice | 触发 | 用户可见文案（示例，资源里写） |
+|---|---|---|
+| `FormatNotMet(moduleName)` | ⑤ 之后仍缺格式 | "《代码审查》要求的输出格式未完全满足" |
+| `RemediationFailed(reason)` | 补救调用失败/超时 | "格式整理失败，已显示原始回答" |
+| `ToolTurnRewritten` | 理论上不出现（工具轮跳过） | 仅诊断，不上 UI |
+| `OutputDegraded(reason)` | 见 §8 | "当前采用更稳妥的处理方式" |
+
+约束：**一条回复最多 1 条 Notice**；多条时按优先级取（`OutputDegraded` > `RemediationFailed` > `FormatNotMet`）。理由是 UI 只能放一行。
+
+### 4.3 注解（OutputReport）
+
+这是 B 侧的核心新增，且**不进模块契约**：
+
+```kotlin
+data class OutputReport(
+    val turnId: String,
+    val rewritten: Boolean,          // ② 是否发生改写
+    val rewriteModule: String?,      // 哪个模块改的
+    val hidden: Int,                 // ③ HIDE 删掉的段数
+    val expands: List<String>,       // ③ 请求展开的标签
+    val usedDeclared: List<String>,  // ③ 模型自称用了什么（仅记录，不采信）
+    val usedInferred: String?,       // 由 UsageInference 推断
+    val formatMissing: List<String>, // ④ 缺的 required（按模块）
+    val remediated: String?,         // ⑤ ok / replaced / still_missing / error
+    val remediateCalls: Int,
+    val notice: Notice?,
+    val judge: List<String>,         // repeat / vague / boilerplate
+)
+```
+
+它由 `HookRunner` 产出，`ChatViewModel` 只负责展示与落库外的副作用（记忆负反馈、日志）。**注解不是给用户的，是给"下一步"的**：用户看一行提示，调试看全量。
+
+### 4.4 过程块摘要行
+
+折叠状态下用户看到的一行字，由过程块自身派生，不再调模型：
+
+| 过程块 | 折叠行文本 |
+|---|---|
+| `Thinking` | 已思考 · N 秒（现有行为） |
+| `ToolUse(kind=tool)` | 调用了 <工具名> · <结果一行> |
+| `ToolUse(kind=file_op)` | 已处理 <文件名> · <解析结果> |
+| `ToolUse(kind=export)` | 已导出 <文件名> |
+| `SearchResult` | 搜索 <N> 次 · <结果数> 条 |
+| `FetchResult` | 读取 <域名> |
+
+约束：摘要行 ≤ 40 字；展开后原文完整展示。摘要行不落库，渲染时由原文派生（避免两处不一致）。
+
+---
+
+## 5. 可解释性：三个问题与数据来源
+
+| 问题 | 数据来源 | 当前可用性 |
+|---|---|---|
+| 用了什么技能 | A 侧 `route:turn` 的 `top1` + `selected` | ✅ 日志有，UI 无 |
+| 为什么用它 | `route:turn` 的 `confidence` / `gap` / `reason` / `card` 状态 | ✅ ROUTING 设计已定义，尚未实现 |
+| 改写了什么 | `OutputReport.rewritten` / `hidden` / `remediated` | 🟡 只有 DEBUG 日志 |
+
+落地形态（**只做一处入口，不铺开**）：回复气泡长按菜单里加一行"这条回复是怎么来的"，展开显示：
+
+```
+技能：代码审查（置信度 HIGH，margin 0.21）
+改写：no_fluff 隐藏 1 段套话
+格式：满足（3 项标记）
+声明：模型未声明（推断 used=skill_code）
+```
+
+拿不到的数据**必须显示"未记录"**，不能编。这是这条链路唯一的可靠性底线。
+
+---
+
+## 6. 与既有硬约束的关系
+
+| 约束 | B 侧如何遵守 |
+|---|---|
+| 4 有 tool_calls 的轮次禁止 B 改写 | `toolTurn` 判定必须在 ①；**并修掉它今天"只认生图"的假设**（见 §11 待定 1） |
+| 2 `reasoning_content` 不回传 | 思考内容只进 `ReplyBlock`，永不进 `OutputReport` 的上行字段 |
+| 8 用户输入 `[[` 转义 | 落库保持原文；`OutputReport` 里的任何文本在注入下一轮前都要转义（尤其 `FormatNotMet` 带模块名） |
+| 16 不允许静默失败 | 每个分支都要有 `output:*` 日志；补救失败必须有 Notice |
+| 5 工具只来自 manifest | B 侧不发起工具调用；⑤ 的补救请求**不带 tools** |
+| 11 一份快照一轮 | `OutputReport` 绑 `turnId`，一轮一份，不跨轮复用 |
+
+---
+
+## 7. 日志
+
+现有（保留）：
+
+```
+remediate:start / remedy:before / remediate:done / remediate:cost / remediate:applied / remedy:after
+```
+
+问题：以上全部在 `BuildConfig.DEBUG` 内，**线上无观测**。
+
+新增（线上也打，走 UsageLog）：
+
+```
+output:rewrite id=<id> module=<id> len_before=<n> len_after=<n>
+output:hide id=<id> segments=<n>
+output:expand id=<id> names=[...]
+output:format id=<id> module=<id> missing=[...] any_used=<0|1>
+output:remediate id=<id> status=<ok|replaced|still_missing|error> calls=<0|1>
+output:notice id=<id> kind=<...>
+output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
+```
+
+`remediate:*` 与 `output:remediate` 的重复关系：前者保留为 DEBUG 细粒度，后者是线上单行汇总。
+
+---
+
+## 8. 降级与失败
+
+| 情况 | 行为 | 用户可见 |
+|---|---|---|
+| B 钩子抛异常 | fail-open 当 pass（与 A 一致），记 `hook` trace | 无 |
+| 指令删光全文 | 先看 §2.1 的分层结果：有过程块或纯协议消息 → **允许空正文**；都没有 → 回到改写前的原文 | 有过程块时显示折叠行；否则无（宁可多一行套话，也不要空白气泡） |
+| 格式不达标且补救失败 | 保留原文，记 `still_missing` | `FormatNotMet` 或 `RemediationFailed` |
+| 补救调用超时 | 同失败；补救请求不重试 | `RemediationFailed(timeout)` |
+| 工具轮次 | 跳过 ②④⑤，只做 ⑥ | 无 |
+| `Notice` 组装失败 | 不允许：Notice 是纯值对象，构造即成功 | — |
+
+**原则**：B 侧任何失败都不许让正文变空或变短。
+
+---
+
+## 9. 与 UI 的契约
+
+| 数据 | 形态 | 备注 |
+|---|---|---|
+| 正文 | `String` | 改写 + 指令处理后的最终文本 |
+| 提示 | `Notice?` | 一条，渲染成气泡下方小字 |
+| 注解 | `OutputReport` | 不进主 UI，长按菜单展开 |
+| 思考/工具 | `ReplyBlock` 时间线 | 与 `OutputReport` 分离，避免渲染态污染报告 |
+
+**落库只存正文**；`Notice` 与 `OutputReport` 不落库（重启后长按菜单显示"未记录"）。理由：落库结构一改就要迁移，而这两个都是可再生的诊断信息。
+
+---
+
+## 10. CI 断言
+
+| # | 断言 | 位置 |
+|---|---|---|
+| B1 | 工具轮次（`toolTurn=true`）不调用 B 钩子，且正文不变 | 框架/VM 逻辑（可纯逻辑测） |
+| B2 | 正文被指令删光时：有过程块 / 纯协议消息 → 正文为空且保留折叠行；都没有 → 回落原文（不得出现空白气泡） | 框架 |
+| B3 | `EXPAND` 超过 2 个 → 只保留前 2，其余记 `ignored` | 框架 |
+| B4 | `USED` 里出现白名单外的 id → 丢弃并记 trace | 框架 |
+| B5 | 格式缺失 → `FormatCheckResult.missing` 正确；`anyUsed=false` 时 `noFormatAtAll=true` | 框架 |
+| B6 | 补救返回 `replaced` → 正文变长/变短都允许，但不得为空；`still_missing` → 正文不变 | 框架 |
+| B7 | `OutputReport` 字段完整性：`rewritten=true` 时必有 `rewriteModule` | 框架 |
+| B8 | Notice 优先级：多条件同时成立时只留一条，且按 `OutputDegraded > RemediationFailed > FormatNotMet` | 框架 |
+| B9 | `OutputReport` 里不含 `reasoning_content` 的任何片段 | 框架 |
+| B10 | 任何 `OutputReport` 文本字段在进入下一轮前被转义（`[[` → `[\[`） | 框架 |
+| B11 | 折叠不截断：过程块原文长度 = 收到长度；`HIDE` 对过程块记 `ignored` | 框架 |
+| B12 | 空正文三条准入：有过程块 / 纯协议消息 / 否则回落原文；三者互斥且有优先级 | 框架 |
+| B13 | 空正文的 assistant 消息不进入下一轮 history | 框架 |
+| B14 | 指令处理不经过 B 钩子（模块看不到 `USED` / `HIDE` 的 meta） | 框架 |
+| B15 | B 钩子改写只作用于 `Text` 块，`Thinking` / `ToolUse` 原文不变 | 框架 |
+
+---
+
+## 11. 待定
+
+1. **`toolTurn` 判据怎么扩展**：今天只认生图三个标志。正确做法是让 `ChatEngine` 回报"本轮是否发生过 tool_calls"，由 VM 传给 B 侧；否则新增任何工具都会静默破坏硬约束 4。
+2. **补救是否值得花一次调用**：实测频率未知（线上没日志）。建议先上线 `output:format` 观测两周，再决定 `MAX_ATTEMPTS` 保持 1 还是降为 0（只提示不补救）。
+3. **`judge` 的负反馈要不要接**：`vague` / `repeat` 目前只写日志。接上意味着要 `onJudge` 回调 → 记忆惩罚，但误判会误伤记忆强度。建议先统计误判率。
+4. **"这条回复是怎么来的"入口放哪**：长按菜单 vs 气泡角标。前者不打扰，后者更易发现。
+5. **`OutputReport` 是否落库**：当前决定不落。若用户反馈"重启后看不到解释"，再考虑存 JSON 到消息表（需要迁移）。
+6. **`USED` 声明彻底删除还是保留记录**：现在保留 meta 但忽略。建议保留——它是免费的诊断信号，只是不能用于判断。
+7. **空正文的落库形态**：`content = ""` + 过程块还在，是否需要给消息打 `protocol_only` 标记，以免重启后渲染成空白气泡（当前靠过程块判断，不额外存字段）。
+
+---
+
+## 12. 实施顺序
+
+| 步 | 内容 | 前置 | 验收 |
+|---|---|---|---|
+| B0 | `OutputReport` 值对象 + 管线在 `HookRunner` 内串成一处（不改行为） | 无 | 断言 B7、B9；框架断言 1037 不变 |
+| B1 | 线上日志 `output:*`（把 `remediate:*` 的汇总搬出来） | B0 | 日志可分；`output:format` 能统计缺失率 |
+| B2 | Notice 落地：`FormatNotMet` / `RemediationFailed` + UI 一行小字 | B0 | 断言 B8；真机可见 |
+| B3 | `toolTurn` 改由 `ChatEngine` 回报 | B0 | 断言 B1；新增工具不再依赖手工枚举 |
+| B4 | 长按菜单"这条回复是怎么来的"（读 `OutputReport`） | B0、A 侧 `route:turn` | 四行信息齐全，缺数据显示"未记录" |
+| B4.5 | 内容/过程分层：过程块渲染为折叠行（`ToolUse.kind` 区分文件处理），摘要行由原文派生 | B0 | 断言 B11、B15；真机可见 |
+| B5 | 补救策略按 B1 的实测数据调整（0 次或保持 1 次） | B1 | `output:remediate` 数据支撑 |
+| B6 | `judge` → 记忆负反馈（可选） | B1 | 误判率可量化后再做 |
+
+---
+
+## 13. 与 A 侧的不对称（写在这里，避免以后误解）
+
+| | A 侧 | B 侧 |
+|---|---|---|
+| 设计文档 | `docs/ROUTING.md`（含状态机、卡片、阈值） | 本文 |
+| 主要成本 | 一次性索引（模型调用） | 补救调用（每次最多 1 次） |
+| 失败容忍 | 低置信 = 不注入 | 任何失败 = 保留原文 |
+| 可解释性 | 已有日志，缺 UI | 有零碎材料，缺汇总 |
+| 成熟度 | 高（打标待落地） | 低（机械部分齐、语义未闭环） |
