@@ -11,7 +11,11 @@ data class HookSession(
     val contextBudget: Int? = null,
     val activeHardModules: List<String> = emptyList(),
     val activeSoftModules: List<String> = emptyList(),
-    val maxToolRounds: Int = 3
+    val maxToolRounds: Int = 3,
+    // SESSION.md §3：跨 A/B 的会话级状态。默认值兜底，旧调用点与 1037 断言不破；
+    // 不进 toJson（模块侧不感知 A/B 内部会话状态，模块面不变）。
+    val turnId: String? = null,
+    val degraded: Boolean = false
 ) {
     fun toJson(): JsonValue = JsonValue.of(
         "id" to JsonValue.Str(id),

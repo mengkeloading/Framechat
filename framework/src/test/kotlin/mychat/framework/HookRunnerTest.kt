@@ -47,6 +47,7 @@ fun main() {
     usageInferenceTests()
     prefixTests()
     toolTurnSkipsHookBTests()
+    hookSessionNewFieldTests()
 
     println()
     println("PASS $passed / ${passed + failures.size}")
@@ -207,6 +208,25 @@ private fun prefixTests() {
         "skill_novel",
         runner.lastTrace().firstOrNull { it.tag == "prefix" }?.module
     )
+}
+
+/**
+ * SESSION.md §3：HookSession 新加 turnId / degraded 两字段。
+ * 默认值兜底（向后兼容）；且两者不进 toJson（模块面不变）。
+ */
+private fun hookSessionNewFieldTests() {
+    val s = HookSession(id = "s")
+    eq("HookSession: turnId 默认 null", null, s.turnId)
+    eq("HookSession: degraded 默认 false", false, s.degraded)
+
+    val s2 = HookSession(id = "s", turnId = "c#1", degraded = true)
+    eq("HookSession: 显式 turnId", "c#1", s2.turnId)
+    eq("HookSession: 显式 degraded", true, s2.degraded)
+
+    // 不进模块面：toJson 里不出现 turnId / degraded
+    val json = s2.toJson().encode()
+    check("HookSession: toJson 不含 turnId", "turnId" !in json, json)
+    check("HookSession: toJson 不含 degraded", "degraded" !in json, json)
 }
 
 /**
