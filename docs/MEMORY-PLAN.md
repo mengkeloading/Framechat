@@ -52,10 +52,31 @@
 
 加固（防止将来跳号）：
 
-- **当前实测值**（`rg -c "MIGRATION_"` 得 46 次命中 = 23 个定义 + 23 个列表项，故 `MIGRATIONS.size = 23`；`version = 25`）。
+- **当前实测值**（用定义计数，不用关键字计数：`rg -c "object : Migration\("` = **23**；`MIGRATIONS` 列表项 `^\s+MIGRATION_[0-9]+_[0-9]+,` 也是 **23**；`version = 25`）。
+  注：`rg -c "MIGRATION_"` 会把定义与列表项各算一次（23+23=46），且理论上会把注释算进去；**断言里不要用关键字计数**。
 - **不变式**：`MIGRATIONS.size == AppDatabase.version - MIN_SUPPORTED_VERSION`，其中 `MIN_SUPPORTED_VERSION = 2`（迁移链从 `MIGRATION_2_3` 开始）。
   代入：`23 == 25 - 2` ✓；加一次迁移 `24 == 26 - 2` ✓；再加一次 `25 == 27 - 2` ✓。
 - 每加一次迁移，必须同时加一条"从上一版升级"的 Robolectric 测试。
+
+---
+
+## 1.1 提交边界与文件冲突（FF1）
+
+多项改动落在同一文件上，**回滚必须按提交号，不能按文件回退**。
+
+| 文件 | 被哪几步改 | 冲突风险 |
+|---|---|---|
+| `framework/memory/TagMemory.kt` | §4（`formatBlock` 归档分支）、§7（`Tagger` 写 mentions）、§2（`TagDecision` 多标签） | **高**：三个不同函数，相隔最远两项之间还有 4 次提交 |
+| `framework/memory/LayeredRecall.kt` | §4（归档分支 + 日志） | 低 |
+| `android/.../memory/TagMemoryService.kt` | §2（多标签写入）、§3（分批惩罚） | 中 |
+| `db/TagDao.kt` | §2（新表查询）、§3（分批） | 中 |
+
+**规则**：
+
+1. 每步一次提交，提交信息前缀写步骤号（如 `mem(P0-2): 归档命中只给名字`），便于按号 revert。
+2. 回滚用 `git revert <sha>`，**禁止** `git checkout <file>`——同一文件里有后续步骤的改动。
+3. 若必须回退早期步骤而保留后续：revert 后手工解决冲突，并以"后一步的逻辑"为准；解完必须**重跑该步断言**并在提交信息写明。
+4. `formatBlock`（§4）与 `TagDecision`（§2）虽同文件，但函数不同、无调用关系——这是可以接受的共处；若将来 `formatBlock` 需要读多标签，则 §4 必须排在 §2 之后重做。
 
 ---
 
@@ -171,7 +192,19 @@ RecallResult.reason    = EXACT（不新增 kind，避免下游 when 分支漏改
 | `framework/memory/TagMemory.kt` 的 `formatBlock(hit, related)` | **真正生成注入文本的地方在这里**（`formatBlock` 拼 `【回忆】` 块）。`depth=="archived"` 时只输出名字 + 「（已归档）」，不输出 summary / fallbackText / “相关内容”列表 |
 | `framework/memory/LayeredRecall.kt` | 日志改为 `recall:exact tag=… archived=1`（未归档时保留原格式） |
 
-**不涉及 UI 层**：`RecallHit` 不是直接给 Compose 渲染的，它经 `TagMemory.formatBlock` 拼成文本、由 `HookRunner.withBlocks` 注入。`ChatScreen.kt` 只收到最终字符串——所以 EE1 指出的引用是错的，已改正。
+**完整路径（FF2）**：
+
+```
+RecallHit
+  → TagMemory.formatBlock(hit, related)        拼出【回忆】段
+  → HookRunner.withBlocks(...)                 拼进 system 段（含人格/画像/目录/类型/技能）
+  → RequestBuilder.build(...)                  成为 messages[0] 的 content
+  → net 请求体                                 发给模型
+```
+
+**关键事实：注入文本用户看不到。** 它只进请求，不进气泡；用户能看到的只有模型回答。所以「（已归档）」是**给模型的信号**（告诉它这条记忆只剩名字、要不要追问由它决定），不是 UI 上的角标。
+
+原先写的"渲染层追加标记"是错的：没有渲染层，只有拼串。断言也因此改为**测注入文本**（`withBlocks` 的输出），而不是测 Compose。
 
 **测法写死（CC4）**：
 
@@ -307,7 +340,7 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 | M11–M12 | P3-2 |
 | M13–M14 | P2-2 |
 
-框架侧能测的：M2/M3/M6–M10/M11–M14；Room 侧（Robolectric）：M1/M4/M5；注入渲染：M6 需读 `HookRunner.withBlocks` 的输出。
+框架侧能测的：M2/M3/M6–M10/M11–M14；Room 侧（Robolectric）：M1/M4/M5；注入文本：M6 需读 `HookRunner.withBlocks` 的输出（用户不可见，只进请求）。
 
 ---
 
