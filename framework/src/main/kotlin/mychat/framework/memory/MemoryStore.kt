@@ -1,0 +1,47 @@
+package mychat.framework.memory
+
+/**
+ * 标签记忆的门面接口。
+ *
+ * 存在的理由不是"抽象"，而是让 Android 侧（ViewModel）只依赖框架定义的形状，
+ * 不依赖 Room / ONNX / DataStore 这些实现细节。实现放在宿主侧（`TagMemoryService`），
+ * 框架不知道它怎么存。
+ *
+ * 全流程 fail-open：[begin] 返回 null 表示这一轮没有记忆参与（开关关闭、向量模型
+ * 未就绪、算不出向量），调用方必须能照常发请求。
+ */
+interface MemoryStore {
+
+    /**
+     * 开一轮记忆句柄：算查询向量、取标签快照。
+     *
+     * 检索与打标必须看**同一份**快照，否则本轮刚建的标签会立刻参与本轮召回
+     * （那次命中的分数接近 1.0，会把回答带偏到自己的输入上）。
+     */
+    suspend fun begin(text: String, sessionStartedAt: Long = 0): MemoryTurn?
+
+    /** 调试：把当前标签按强度打一遍日志。 */
+    suspend fun logTopTags()
+
+    /** 启动时补锚点：早期数据没有 `lastDecayAt`，缺锚点就无法计算衰减。返回修正条数。 */
+    suspend fun fixMissingAnchors(now: Long): Int
+
+    suspend fun penalize(tagId: String?, amount: Float, reason: String)
+
+    suspend fun penalizeMessages(ids: Collection<String>, amount: Float, reason: String)
+}
+
+/**
+ * 一轮的记忆句柄。
+ *
+ * 拆成独立接口是因为生命周期不同：它在 `send()` 里创建，一直活到流式回复收尾，
+ * 只有那时才打标。状态（查询向量、快照、会话时间）全在实现里，接口只暴露动作。
+ */
+interface MemoryTurn {
+
+    /** 检索并格式化注入块；没有够像的标签时返回 null。命中会提升强度。 */
+    suspend fun recallBlock(): String?
+
+    /** 给回复打标：新建或归入已有标签，返回 tagId。 */
+    suspend fun tag(messageId: String, userMessageId: String? = null): String?
+}

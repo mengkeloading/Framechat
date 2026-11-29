@@ -121,7 +121,7 @@ class ChatViewModel(
     private val openCodeSessionId: String,
     private val hookRunner: HookRunner,
     private val hookRouter: HookRouter,
-    private val tagMemory: com.simplechat.app.memory.TagMemoryService? = null,
+    private val tagMemory: mychat.framework.memory.MemoryStore? = null,
     private val consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
     private val memoryDump: (suspend () -> String)? = null,
     private val memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,
@@ -1010,7 +1010,7 @@ class ChatViewModel(
                 pendingHookAText = null
                 pendingSelected = emptySet()
                 var localReply: String? = null
-                var memoryTurn: com.simplechat.app.memory.TagMemoryService.Turn? = null
+                var memoryTurn: mychat.framework.memory.MemoryTurn? = null
                 if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
                     // 记忆目前挂在 A 钩子的注入块上，没有模块就没有注入机会
                     com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
@@ -2449,7 +2449,7 @@ class ChatViewModel(
         replyId: String,
         prefix: UiMessage? = null,
         omitAttachmentsAndTools: Boolean = false,
-        memoryTurn: com.simplechat.app.memory.TagMemoryService.Turn? = null,
+        memoryTurn: mychat.framework.memory.MemoryTurn? = null,
         userMessageId: String? = null,
     ) {
         if (conversationId != currentConversationId) return
@@ -4061,7 +4061,7 @@ class ChatViewModel(
             openCodeSessionId: String,
             hookRunner: HookRunner,
             hookRouter: HookRouter,
-            tagMemory: com.simplechat.app.memory.TagMemoryService? = null,
+            tagMemory: mychat.framework.memory.MemoryStore? = null,
             consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
             memoryDump: (suspend () -> String)? = null,
             memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,

@@ -81,7 +81,7 @@ class TagMemoryFlowTest {
     fun taggingWritesBothMessages() = runTest {
         seedMessages("u1", "a1")
 
-        val turn = service.begin("我在做 MyChat 这个 App")
+        val turn = service.begin("我在做 MyChat 这个 App", 0)
         assertNotNull("begin 应返回 Turn（模型就绪且开关打开）", turn)
         val tagId = turn!!.tag("a1", "u1")
 
@@ -125,7 +125,7 @@ class TagMemoryFlowTest {
     @Test
     fun reloadKeepsTagId() = runTest {
         seedMessages("u1", "a1")
-        val tagId = service.begin("我在做 MyChat 这个 App")!!.tag("a1", "u1")
+        val tagId = service.begin("我在做 MyChat 这个 App", 0)!!.tag("a1", "u1")
 
         // 模拟 reloadPath：整份从库里读回来（messages.clear() + addAll 的来源）
         val reloaded = db.messageDao().getAllFor("c1")

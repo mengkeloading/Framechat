@@ -5,6 +5,8 @@ import com.simplechat.app.db.TagDao
 import com.simplechat.app.db.TagEntity
 import mychat.framework.embedding.TextEmbedder
 import mychat.framework.memory.LayeredRecall
+import mychat.framework.memory.MemoryStore
+import mychat.framework.memory.MemoryTurn
 import mychat.framework.memory.Recall
 import mychat.framework.memory.RecallHit
 import mychat.framework.memory.TagDecision
@@ -27,10 +29,10 @@ class TagMemoryService(
     private val tags: TagDao,
     private val enabled: () -> Boolean,
     private val links: com.simplechat.app.db.TagLinkDao? = null,
-) {
+) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
-    suspend fun begin(text: String, sessionStartedAt: Long = 0): Turn? {
+    override suspend fun begin(text: String, sessionStartedAt: Long): MemoryTurn? {
         val off = mychat.framework.memory.MemoryGate.offReason(
             enabled = enabled(),
             embedderReady = embedder.ready,
@@ -53,11 +55,11 @@ class TagMemoryService(
         private val text: String,
         /** 当前会话创建时间；召回时用它判断标签是不是在本次会话里出现过。 */
         private val sessionStartedAt: Long,
-    ) {
+    ) : MemoryTurn {
 
 
         /** 检索：只在快照里找，且必须够像才注入。 */
-        suspend fun recallBlock(): String? = runCatching {
+        override suspend fun recallBlock(): String? = runCatching {
             if (snapshot.isEmpty()) {
                 log("recall:miss best=0 threshold=" + fmt(Recall.MIN))
                 return null
@@ -183,7 +185,7 @@ class TagMemoryService(
 
         /** 打标：与检索用同一份快照，新建的标签本轮不参与召回。 */
         /** @return 打上的标签 id；没打上（模糊/超限/出错）返回 null。 */
-        suspend fun tag(messageId: String, userMessageId: String? = null): String? {
+        override suspend fun tag(messageId: String, userMessageId: String?): String? {
             return runCatching {
                 when (val decision = Tagger.decide(query, snapshot, text)) {
                     is TagDecision.Assign -> {
@@ -288,7 +290,7 @@ class TagMemoryService(
     }
 
     /** 启动时打前 5 个标签的强度/深度，用来判断衰减是否在跑。 */
-    suspend fun logTopTags() {
+    override suspend fun logTopTags() {
         if (!enabled()) return
         runCatching {
             val now = System.currentTimeMillis()
@@ -314,7 +316,7 @@ class TagMemoryService(
     }
 
     /** 老标签的衰减锚点补一次；返回修了几条（0 = 不用修）。 */
-    suspend fun fixMissingAnchors(now: Long = System.currentTimeMillis()): Int {
+    override suspend fun fixMissingAnchors(now: Long): Int {
         val count = runCatching { tags.fixMissingDecayAnchor(now) }.getOrElse {
             log("mem:error " + it.javaClass.simpleName)
             return 0
@@ -327,7 +329,7 @@ class TagMemoryService(
      * 按 id 直接扣分：删除消息这类场景没有 Turn（不在某一次发送里）。
      * 失败只记日志 —— 记忆坏了不该让删除失败。
      */
-    suspend fun penalize(tagId: String?, amount: Float, reason: String) {
+    override suspend fun penalize(tagId: String?, amount: Float, reason: String) {
         if (tagId == null) return
         runCatching {
             val entity = tags.byId(tagId) ?: return
@@ -355,10 +357,10 @@ class TagMemoryService(
     }
 
     /** 批量删除：按 id 查出涉及的标签（去重），每个扣一次。 */
-    suspend fun penalizeMessages(messageIds: Collection<String>, amount: Float, reason: String) {
-        if (messageIds.isEmpty()) return
+    override suspend fun penalizeMessages(ids: Collection<String>, amount: Float, reason: String) {
+        if (ids.isEmpty()) return
         runCatching {
-            val tagIds = tags.tagIdsOf(messageIds.toList())
+            val tagIds = tags.tagIdsOf(ids.toList())
             for (tagId in tagIds) penalize(tagId, amount, reason)
         }.onFailure { error -> log("mem:error " + error.javaClass.simpleName) }
     }
