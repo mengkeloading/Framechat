@@ -1,0 +1,141 @@
+# MyChat 技术指导书
+
+## 0. 定位
+
+自己用 + 分享给别人用，无商业意图。
+差异化不在功能多少，在模块体系 —— "这软件少了 skill"。
+
+## 1. 产品四层与代码分层
+
+| 产品层 | 含义 | 代码位置 | 允许依赖 Android |
+|---|---|---|---|
+| 人是终极干预 | 前缀、管家、设置 | ui/ directive/ | 是（最外） |
+| 框架不出错 | 组包、钩子、校验、补救 | framework/ | 禁止 |
+| 模块是能力 | SKILL.md / main.js | framework/sandbox + assets | 禁止 |
+| 模型是大脑 | LLM 往返 | framework/core + net/ | 禁止 |
+
+## 2. 唯一硬规则
+
+源码依赖只能指向内层。
+内层 = mychat.framework，零 Android 依赖，可纯 JVM 测试。
+
+CI 三条断言，任一非空即失败：
+
+    rg "import android\.|import androidx\." framework/src/main
+    rg "import com\.simplechat" framework/src/main
+    rg "Res\.get|R\.string" framework/src/main
+
+反向也禁止：framework 不许依赖 app。
+
+## 3. 内层类型：按用例生长，不建通用实体
+
+### 3.1 为什么不照搬现有类
+
+- UiMessage 40 个字段，ChatTurn 只读 4 个：
+  id / role / content / attachments。
+  其余 reasoningDone / timeline / ttftMs / tps / variantCount
+  全是渲染态，timeline 还是 net.ReplyBlock。
+- Attachment 12 个字段含 path（文件系统）、
+  fileId/fileEndpoint/fileAccount（账号绑定）、toDataUrl()（线格式）。
+- ConversationSettings 含 ModelInfo（net）、Preset（ui），
+  并且调用 Res.get。
+
+把这三个类搬进内层，等于把 Compose、文件系统、HTTP 一起搬进去。
+
+### 3.2 三条规则
+
+1. 一个用例一组输入。不建"通用 Message"。
+2. 输出也不是 DTO。内层返回中性结构，DTO 由 net/ 映射。
+3. 名字不许复用。内层用 TurnMessage；
+   hook/ 里的 Message 是给 JS 模块看的线格式，两者不合并。
+
+### 3.3 起点四个类型
+
+| 类型 | 位置 | 内容 |
+|---|---|---|
+| TurnMessage | entity/ | role, text, images, attachmentTexts |
+| TurnParams | entity/ | 模型 id, 思考档位, 温度, topP, maxTokens |
+| ChatRequest | entity/ | system, messages, flags（中性，无 DTO） |
+| Notice | entity/ | 枚举：附件跳过原因 / 无可发送消息 |
+
+Notice 是内层唯一允许产出的"用户可见文字"，
+字符串由外层用 Res.get 格式化。
+
+### 3.4 现存缺口
+
+UiMessage / OutMessageDto / MessageEntity 三份表示之间零映射器，
+全靠 message.copy 手搓。所以同一段组装逻辑被写了两遍
+（buildRequestMessages 102 行、buildAnthropicRequestNow 100 行）。
+
+第一个要补的映射器在 app 侧：UiMessage -> TurnMessage。
+它依赖 UiMessage，属于适配器，不进 framework。
+
+## 4. 六个端口（上限六个）
+
+| 端口 | 职责 | 失败方式 |
+|---|---|---|
+| LlmPort | 一次流式往返 | 返回 Failed(retryable)，不抛 |
+| HookPort | 钩子 A/B 两段 | 返回改写文本或 null |
+| ModulePort | 模块调度 | 只返回意图，无权限 |
+| MemoryPort | 召回 / 打标 / 奖惩 | 空召回，不抛 |
+| ProfilePort | 画像与人格 | 返回默认画像 |
+| NoticePort | 用户可见文字 | 返回 Notice，不返回 String |
+
+要加第七个端口，必须先删掉一个。
+
+## 5. 用例与渐进增强
+
+| 层 | 用例 | 挂了会怎样 |
+|---|---|---|
+| L0 | ChatTurn 聊天 + 前缀 | 不该挂，挂了就是 bug |
+| L1 | RouteModules 智能路由 | 降级为不注入模块 |
+| L2 | InjectMemory 记忆 | 降级为无记忆 |
+| L3 | ApplyProfile 画像 | 降级为默认人格 |
+
+任一层异常 → 静默降级到下一层，绝不影响 L0。
+前缀（[[!）是强制指令，命中即跳过管家。
+
+## 6. 目录（尖叫的架构）
+
+    framework/src/main/kotlin/mychat/framework/
+      entity/      内层类型（TurnMessage 等）
+      port/        六个端口
+      chat/        ChatTurn 用例
+      module/ hook/ memory/ profile/ butler/   已有能力
+      core/ sandbox/ directive/ log/ debug/    已有基础
+
+ui/ data/ db/ net/ 只做映射，逻辑不许再增长。
+
+## 7. 验证分层
+
+| 层 | 手段 | 何时 |
+|---|---|---|
+| 1 纯函数 | JUnit | 每次 CI |
+| 2 假依赖组装 | 手写假端口 | 每次 CI |
+| 3 Robolectric | Room / VM / Mapper | 每次 CI |
+| 4 录制回放 | fixture | 每次 CI |
+| 5 装包 | 真机 | 只验视觉 / 平台 / 模型能力 / 性能 |
+
+装包前必须回答三问：能用 1-4 验吗？属于四类里哪类？有替代手段吗？
+
+## 8. 负面清单（已放弃，别再提）
+
+- 严格 Clean Architecture 全量接口（20-30 个）
+- 状态切片成 StateFlow
+- 让模型声明 [[!USED]]（0/6 成功）
+- SKILL.md 全文进向量（8/8 -> 6/8）
+- 端侧小 LLM（350MB-1GB）
+- 模型按需下载（暂缓，内置 bge-small 24MB）
+- 情绪权重 / 睡眠巩固（保留构思）
+
+## 9. 迁移顺序（不改功能，只搬家）
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| 1 | entity/ 四个类型 + UiMessage -> TurnMessage 映射器 | 断言不减、CI 绿 |
+| 2 | port/ 六端口，现有实现反向适配 | 同上 |
+| 3 | ChatTurn 合并两份请求组装 | 两份重复消失，一条断言覆盖两通道 |
+| 4 | 附件整理改返回 Notice，不再写 VM 字段 | 内层不再出现 UI 状态 |
+| 5 | InjectMemory / ApplyProfile 拆出 | 各层可独立降级验证 |
+
+每步只搬一个用例。装包只在视觉 / 平台 / 模型能力变化时做。
