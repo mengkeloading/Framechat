@@ -70,6 +70,7 @@
 | `framework/hook/ModuleDispatcher.kt` | 把 `checkFormats` / `judgeOutput` 的返回值暴露出来（现在是 `onFormatCheck` 回调 + 日志） |
 | `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`（**只做状态位**）；`toJson()`（OpenAI 形状）**永不输出该字段**。Anthropic 的 `is_error` 由 `tool_result` 组装点输出——该组装点**当前不存在**（见下一行） |
 | `framework/core/ChatEngine.kt` | 工具轮：解析失败的调用返回 `{"INVALID_JSON": raw}` + `isError=true`，不抛、不丢；记 `output:tool_error` |
+| `framework/hook/UsageInference.kt` | 增加可选的 similarity 信号：构造参数 `similarity: ((String, String) -> Float)? = null`，为 null 时行为不变；产出 `usedSource` 四值（similarity / inference / route / none）与 `usedScore` |
 | `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**：本项目不执行也不存客户端 `tool_use`，因此没有 `tool_result` 组装点。接入时在此处按 `Message.isError` 输出 `is_error: true` |
 | `ChatViewModel.kt`（B 段，约 3186–3213） | 改为调 `hookRunner.outputTurn(...)`，拿报告；补救调用暂留 VM |
 
@@ -184,7 +185,7 @@
 | `OutputReport` | 需要能重建：**不落库**则只能在当前会话内存里；跨会话显示"未记录" |
 | `ChatViewModel.kt` | 维护 `turnId → OutputReport` 的最近 N 条内存表（N=20） |
 
-**验收**：B23、B26；四行信息齐全，缺数据显示"未记录"；`推断`行须带 `usedSource`（inference / route / none），不得只显示一个技能名。
+**验收**：B23、B26、B29、B30；四行信息齐全，缺数据显示"未记录"；`推断`行须带 `usedSource`（similarity / inference / route / none）与 `usedScore`，不得只显示一个技能名。
 
 **风险**：依赖 A 侧 `route:turn`。A 侧未落地时，前两行显示"未记录"，不影响功能。
 
@@ -194,6 +195,14 @@
 
 - 看 `output:format` 两周数据：缺失率 <5% → `MAX_ATTEMPTS` 降为 0（只提示不补救）；≥15% → 保持 1。
 - `judge` 的 `vague` / `repeat` 接 `MemoryStore.penalize` 属**行为变更**，必须单开一阶段，且先统计误判率。
+
+**B7 里的管家增强（按 `OUTPUT.md` §5.1 的定论）**：
+
+| 项 | 做法 | 前置 |
+|---|---|---|
+| `vague` + `not_when` | 卡片 `not_when` 的短句转成词表补充，命中则记 `judge:vague src=not_when` | 卡片已落地（P3/P5）且有消费方 |
+| `repeat` + 相似度 | 用 `Butler.similarity(用户输入, 回答)` 替代 15 字窗口；**先只打标** | 先跑两周 `output:judge` 看误判率 |
+| 重选模块 / 重写正文 / 折叠摘要 | 不做，理由见 `OUTPUT.md` §5.1 | — |
 
 ---
 
@@ -229,7 +238,8 @@ ALTER TABLE messages ADD COLUMN contentKind TEXT NOT NULL DEFAULT 'text'
 | B16b（新增）、B17（**修改**：原有“空 args → {}”保留，新增“非法 args 不归零”） | 框架 | B0 |
 | B20（改写整体替换） | VM 逻辑 | B0 |
 | B23（两行分列） | VM 逻辑 | B6 |
-| B26、B27（usedSource / Notice 合并） | 框架 | B2、B6 |
+| B26、B29、B30（usedSource 四值 / similarity 降级） | 框架 | B0、B6 |
+| B27（Notice 分侧） | 框架 | B2 |
 | B28（降级位只读） | 框架 | B2 |
 | B25（迁移） | Room | B5 |
 

@@ -247,11 +247,21 @@ data class OutputReport(
 
 | 优先级 | 来源 | `usedSource` | 何时用 |
 |---|---|---|---|
-| 1 | `UsageInference.infer(loaded)` | `inference` | 推断得出非空结果 |
-| 2 | A 侧 `route:turn` 的 `selected`（多个时取 top1） | `route` | 推断不可用（未启用模块 / 空结果） |
-| 3 | — | `none` | 两者都无 → UI 显示“未记录” |
+| 1 | `Butler.similarity(回答, 技能 when/examples)` 最高余弦 ≥ 阈值 | `similarity` | 有 embedder 且得分过线 |
+| 2 | `UsageInference.infer(loaded)` | `inference` | 启发式得出非空结果 |
+| 3 | A 侧 `route:turn` 的 `selected`（多个时取 top1） | `route` | 前两者都不可用 |
+| 4 | — | `none` | 都无 → UI 显示“未记录” |
 
 为何不能直接用 `top1`：A 侧选的是“路由认为该用”，推断的是“模型实际用了”。两者可不一致（选了 A 但模型用了 B），合并展示会骗人。
+
+**`similarity` 这一档的约束**（管家在 B 侧的第一个用途）：
+
+- 只用 `Butler.similarity`（`SemanticButler` 已有 embedder 实现），**不新增接口、不复活 `Butler.judge`**（它三个实现都返回 null，是死方法）。
+- 比较对象是**回答正文**与**各已启用技能的 `when` + `examples`**，取最高余弦；阈值建议 0.55，先只打标不判定（与 A 侧阈值纪律一致）。
+- 记录 `usedScore`（浮点）便于事后定阈值；日志 `output:used source=similarity score=<f>`。
+- 未启用模块 / embedder 不可用 → 直接跳过该档，落回 `inference`。
+
+**为什么它不违反分层**：`similarity` 是框架已有的纯函数，输入是文本，输出是浮点，不引入 Android、不发请求、不改正文。
 
 ### 4.4 过程块摘要行
 
@@ -299,6 +309,22 @@ data class OutputReport(
 绝不允许把 `usedDeclared` 直接当成结论展示——`[[!USED]]` 实测 0/6，它只能作为“模型自己怎么说”的旁证。
 
 拿不到的数据**必须显示"未记录"**，不能编。这是这条链路唯一的可靠性底线。
+
+### 5.1 管家（butler）在 B 侧能用什么
+
+管家在 A 侧负责“选哪个技能”；在 B 侧只剩**判断“模型到底用了什么”**这一件事。逐项定论：
+
+| 能力 | 做不做 | 理由 | 何时 |
+|---|---|---|---|
+| `UsageInference` 补 `similarity` 信号 | **做** | 推断更准，且只用已有纯函数，不违反分层 | 现在（B0/B6），需改 `usedSource` 取值（§4.3） |
+| `OutputJudge.vague` 用 `not_when` 增强 | **做** | `not_when` 的第二用途：卡片写了“不该用时”，回答若踩上就该提示 | B7（等有负反馈消费方） |
+| `OutputJudge.repeat` 用相似度增强 | **可做可不做** | 比 15 字窗口更准，但可能误判（正常引用用户原话） | B7，且先看实测误判率 |
+| `FormatNotMet` 时重选模块名 | **不做** | 显示名会与 A 侧 `route:turn` 的结论不一致，用户看到两套说法 | — |
+| 折叠区生成摘要 | **不做** | 规则派生已够（`§4.4`），模型生成引入成本与不确定性 | — |
+| 管家改写正文 | **不做** | 管家无生成能力；`Butler.judge` 是死方法，不复活 | — |
+| 管家重选模块 | **不做** | B 侧不改路由结论（A/B 分工，且 `route:turn` 已定稿） | — |
+
+**边界一句话**：管家在 B 侧是**取证工具**，不是决策者。它能回答“模型用了什么”，不能回答“应该用什么”。
 
 ---
 
@@ -418,6 +444,8 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<inference|route
 | B26 | `usedInferred` 带 `usedSource`：inference 优先，回退 route.selected，都无则 `none` + “未记录” | 框架 |
 | B27 | 输入侧与输出侧各最多一条 Notice，互不挤占；两侧同时成立时两条都要能显示 | 框架 |
 | B28 | `HookSession.degraded=true` 时输出 `OutputDegraded`；B 侧不修改该位（只读断言） | 框架 |
+| B29 | `usedSource` 四值优先级：similarity > inference > route > none；`usedScore` 有值时必为 `similarity` | 框架 |
+| B30 | `similarity` 档未启用模块或 embedder 不可用时被跳过，不抛异常、不阻塞报告 | 框架 |
 | B24 | `content_kind=protocol_only` 必有过程块或 report；渲染空白时必须打 `output:render_blank`，不得静默 | VM + 框架 |
 | B25 | 迁移 25→26：旧消息全部为 `text`；新增列默认值生效 | Room（Robolectric） |
 
