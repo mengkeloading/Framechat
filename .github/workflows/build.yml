@@ -51,6 +51,10 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
 
+      # 依赖方向：framework 零 Android 依赖、内层包不反向依赖 ui、ui -> data 只减不增
+      - name: 架构依赖检查
+        run: sh scripts/arch-check.sh
+
       # 契约自测：131 + 23 条断言。这一步挂了，说明是框架的问题，不是 App 的
       - name: 框架契约自测
         working-directory: framework
@@ -60,7 +64,7 @@ jobs:
       - name: 单元测试（Robolectric）
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --stacktrace --no-daemon
+          ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.memory.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --tests "com.simplechat.app.ui.chat.TurnMessageMapperTest" --stacktrace --no-daemon
 
       - name: assembleDebug
         run: |
