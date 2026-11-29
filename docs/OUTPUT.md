@@ -189,6 +189,18 @@ B 侧要新增（按需，不全做）：
 
 约束：**一条回复最多 1 条 Notice**；多条时按优先级取（`OutputDegraded` > `RemediationFailed` > `FormatNotMet` > `OutputFallback`）。理由是 UI 只能放一行。
 
+**`OutputDegraded` 的触发条件（AA3）**——B 侧**不判断、不计数、不跨轮保存**，只读 A 侧置的位：
+
+```
+HookSession.degraded == true    ← A 侧熔断器在熔断期间置位（见 ROUTING.md §8/§13）
+  → 本轮输出 OutputDegraded，文案「当前采用更稳妥的处理方式」
+  → B 侧不改该位、不累加、不写入任何持久化
+HookSession.degraded == false / 无此位
+  → B 侧永不产出 OutputDegraded
+```
+
+这条是为了让 B 侧保持无状态：**连续降级的感知由 A 侧算，B 侧只负责把“现在是降级模式”翻译成一句话**。A 侧未实现该位时，此 Notice 不会出现，不影响其他分支。
+
 ### 4.3 注解（OutputReport）
 
 这是 B 侧的核心新增，且**不进模块契约**：
@@ -265,7 +277,7 @@ data class OutputReport(
 
 | 约束 | B 侧如何遵守 |
 |---|---|
-| 4 有 tool_calls 的轮次禁止 B 改写 | `toolTurn` 判定必须在 ①；**并修掉它今天"只认生图"的假设**（见 §11 待定 1） |
+| 4 有 tool_calls 的轮次禁止 B 改写 | `toolTurn` 判定必须在 ①；**并修掉它今天"只认生图"的假设**（已定为 B3，见 §11 已定 1） |
 | 2 `reasoning_content` 不回传 | 思考内容只进 `ReplyBlock`，永不进 `OutputReport` 的上行字段 |
 | 8 用户输入 `[[` 转义 | 落库保持原文；`OutputReport` 里的任何文本在注入下一轮前都要转义（尤其 `FormatNotMet` 带模块名） |
 | 16 不允许静默失败 | 每个分支都要有 `output:*` 日志；补救失败必须有 Notice |
@@ -311,6 +323,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | 格式不达标且补救失败 | 保留原文，记 `still_missing` | `FormatNotMet` 或 `RemediationFailed` |
 | 补救调用超时 | 同失败；补救请求不重试 | `RemediationFailed(timeout)` |
 | 工具轮次 | 跳过 ②④⑤；**③⑥⑦ 照做**（否则 `[[!USED]]` 会漏到屏幕上） | 无 |
+| 会话处于降级模式（A 侧置 `degraded=true`） | 正常输出；附一条 `OutputDegraded` | 气泡下方一行小字（具体文案见 §4.2） |
 | `Notice` 组装失败 | 不允许：Notice 是纯值对象，构造即成功 | — |
 
 **原则**：B 侧任何失败都不许让正文变空或变短。

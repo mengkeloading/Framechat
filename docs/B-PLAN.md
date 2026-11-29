@@ -70,7 +70,7 @@
 | `framework/hook/ModuleDispatcher.kt` | 把 `checkFormats` / `judgeOutput` 的返回值暴露出来（现在是 `onFormatCheck` 回调 + 日志） |
 | `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`（**只做状态位**）；`toJson()`（OpenAI 形状）**永不输出该字段**。Anthropic 的 `is_error` 由 `tool_result` 组装点输出——该组装点**当前不存在**（见下一行） |
 | `framework/core/ChatEngine.kt` | 工具轮：解析失败的调用返回 `{"INVALID_JSON": raw}` + `isError=true`，不抛、不丢；记 `output:tool_error` |
-| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**（原因与行号引用统一见 `OUTPUT.md` §2.2 第 7 条，本节不重复）。接入客户端工具时，在此处按 `Message.isError` 输出 `is_error: true` |
+| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**：本项目不执行也不存客户端 `tool_use`，因此没有 `tool_result` 组装点。接入时在此处按 `Message.isError` 输出 `is_error: true` |
 | `ChatViewModel.kt`（B 段，约 3186–3213） | 改为调 `hookRunner.outputTurn(...)`，拿报告；补救调用暂留 VM |
 
 **注意**：B0 只搬结构，不改展示分支。`FormatRemediation` 仍在 VM 里调（⑤ 的搬迁放 B7 之外单独评估）。但 **非法工具 JSON 的失败回传属于 B0**：它不需要新架构，只是现在出错会被 `ErrorMapper` 映射成一段错误字符串，模型分不清是「参数解析失败」还是「工具自己拒绝」。
