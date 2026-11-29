@@ -109,6 +109,21 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
 6. **`HIDE` 同样会跳变，而且更明显（V2）**：改写是「文字变了」，`HIDE` 是「文字消失」——用户刚看到的一段套话突然没了。两者的处理不同：
    - 本轮：保持「删除」语义，但必须记 `output:hide segments=<n>`，并在 `OutputReport.hidden` 里留数；若要告知用户，用 `Notice`（优先级最低）。
    - 后续可选增强：把 `HIDE` 改成「移入折叠区」（`ToolUse(kind="hidden")` 或新块类型），这样名字（hide = 隐藏）与行为一致，且不丢数据。代价：落库内容与现有行为不同，需迁移判定。
+7. **工具参数非法 JSON 必须做失败回传（P0）**。这是下行方向唯一一条不可绕过的失败路径：
+
+```
+工具参数解析失败（非合法 JSON）
+  → 必须向模型回传一条 tool 结果：
+       content = {"INVALID_JSON": "<原始字符串>"}
+       is_error = true
+  → 禁止：静默丢弃该调用、跳过回传、把 args 归零为 {}
+  → 禁止：把异常抛到上层中断整轮管线
+  → 记 output:tool_error name=<name> raw_len=<n>
+```
+
+**通道差异**：Anthropic 用 `tool_result.is_error`；OpenAI 兼容通道没有这个字段，靠 `content` 里的 `INVALID_JSON` 结构保真，**不额外发未知字段**（自建网关遇到未知字段是 400 而不是忽略）。
+
+**现状缺口**：`framework/hook/Session.kt` 的 `Message` 只有 `role / content / toolCallId / toolCalls`，没有 `isError`；Anthropic 通道因此无法把错误标记传上去。需加 `isError: Boolean = false`，序列化时仅在 true 输出。
 
 ---
 
@@ -335,7 +350,8 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B14 | 指令处理不经过 B 钩子（模块看不到 `USED` / `HIDE` 的 meta） | 框架 |
 | B15 | B 钩子改写只作用于 `Text` 块，`Thinking` / `ToolUse` 原文不变 | 框架 |
 | B16 | 两个并发工具调用（不同 index）不会互相拼接，且各自 args 完整 | 框架 |
-| B17 | 空 `args` 归一为 `{}`；模型名缺失的调用被丢弃 | 框架 |
+| B16b | 非法工具 JSON：管线不中断；回传内容含 `INVALID_JSON` 与原始字符串；支持 `is_error` 的通道带 `is_error=true` | 框架 |
+| B17 | 空 `args` 归一为 `{}`；**非法 args 不归零、不丢弃**（走 B16b 回传路径）；模型名缺失的调用被丢弃 | 框架 |
 | B18 | `thinking_delta` 不进正文；`reasoning` 永不出现在上行请求里 | 框架 |
 | B19 | `SignatureDelta` 原文保留，且不污染任何文本块 | 框架 |
 | B20 | 改写后展示文本必须整体替换（不得与已流式渲染的内容拼接） | VM 逻辑（可纯逻辑测） |
