@@ -300,6 +300,19 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 
 **落库只存正文**；`Notice` 与 `OutputReport` 不落库（重启后长按菜单显示"未记录"）。理由：落库结构一改就要迁移，而这两个都是可再生的诊断信息。
 
+**例外：空正文必须落标记（已决定）**
+
+`MessageEntity` 增一列 `content_kind`（`text` / `protocol_only`），默认 `text`，迁移 25 → 26（一条 `ALTER TABLE … DEFAULT 'text'`）。
+
+| 值 | 含义 | 渲染 |
+|---|---|---|
+| `text` | 正常正文（含改写后） | 气泡主体 |
+| `protocol_only` | 正文被指令消费完且无可见内容 | 不渲染正文区；若无过程块可渲染则显示一行“本条为协议消息”占位 |
+
+**为什么要打标记**：零迁移省的是今天一条 `ALTER`，赔的是未来某次序列化变更后的静默空白——空白气泡用户看得见，而“过程块解析失败”在日志里看不见，两者叠起来就是“用户看到空白，日志查不到原因”。标记把“看不见”变成“看得见”：渲染时若 `protocol_only` 却无过程块且无 report，打 `output:render_blank` 并显示占位行。
+
+渲染与标记必须对得上（见 B24）。
+
 ---
 
 ## 10. CI 断言
@@ -329,6 +342,8 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B21 | `HIDE` 作用于过程块 → 记 `ignored`，过程块原文不变（与 B11 分开测） | 框架 |
 | B22 | 回落原文时记 `output:fallback`，且 Notice 按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` 取一条 | 框架 |
 | B23 | 长按菜单展示两行：`声明`（标未采信）与 `推断`，不得合并成一行 | VM 逻辑 |
+| B24 | `content_kind=protocol_only` 必有过程块或 report；渲染空白时必须打 `output:render_blank`，不得静默 | VM + 框架 |
+| B25 | 迁移 25→26：旧消息全部为 `text`；新增列默认值生效 | Room（Robolectric） |
 
 ---
 
@@ -340,7 +355,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 4. **"这条回复是怎么来的"入口放哪**：长按菜单 vs 气泡角标。前者不打扰，后者更易发现。
 5. **`OutputReport` 是否落库**：当前决定不落。若用户反馈"重启后看不到解释"，再考虑存 JSON 到消息表（需要迁移）。
 6. **`USED` 声明彻底删除还是保留记录**：现在保留 meta 但忽略。建议保留——它是免费的诊断信号，只是不能用于判断。
-7. **空正文的落库形态**：`content = ""` + 过程块还在，是否需要给消息打 `protocol_only` 标记，以免重启后渲染成空白气泡（当前靠过程块判断，不额外存字段）。
+7. **空正文的落库形态**：**已决定打标记**（`content_kind`，迁移 25 → 26），理由与渲染规则见 §9；断言 B24、B25 覆盖。
 8. **改写引起的正文跳变**：接受一次性替换，还是加 `Notice` + 折叠原文？当前倾向接受（跳变发生在流结束后，频率低），但需真机看一次实际观感。
 
 ---
