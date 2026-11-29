@@ -225,7 +225,7 @@ HookSession.degraded == false / 无此位
 
 ```kotlin
 data class OutputReport(
-    val turnId: String,
+    val turnId: String,               // 取自 HookSession.turnId（SESSION.md §3.2）
     val rewritten: Boolean,          // ② 是否发生改写
     val rewriteModule: String?,      // 哪个模块改的
     val hidden: Int,                 // ③ HIDE 删掉的段数

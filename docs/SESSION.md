@@ -1,0 +1,126 @@
+# 会话状态（HookSession 扩展）设计 · 初版
+
+状态：初版，待评审。上游是 `ROUTING.md`（A）与 `OUTPUT.md`（B），两者都引用了本文件未定义的字段。
+范围：只定"跨 A/B 的会话级状态"，不动路由、卡片、记忆逻辑。
+
+---
+
+## 0. 要解决什么
+
+两侧文档已经引用了三个不存在的东西：
+
+| 文档引用 | 现状 |
+|---|---|
+| `HookSession.turnId`（`ROUTING.md` §8、`OUTPUT.md` §4.3） | `HookSession` 没有这个字段 |
+| `HookSession.degraded`（`ROUTING.md` §8.2、`OUTPUT.md` §4.2） | 没有 |
+| `TurnResult.hadToolCalls`（`OUTPUT.md` B3） | `TurnResult` 没有 |
+
+**不先定它们，A 与 B 的第一条日志就关联不起来**——两侧各自造一个 id，统计全部作废。
+
+## 1. 现状（按代码）
+
+- `HookSession` 是**不可变 data class，8 个字段**：`id / title / model / systemPrompt / contextBudget / activeHardModules / activeSoftModules / maxToolRounds`。
+- 每轮由 `ChatViewModel` 新建一个；没有"会话"实体跨轮复用。
+- 会话级持久化在 `DataStore`（`SettingsStore`），键如 `last_consolidate_at`。
+- `TurnResult` 四态：`Reply / Local / Truncated / Failed`，没有"本轮是否发生工具调用"。
+
+## 2. 原则（本文件最重要的一张表）
+
+**不可变的 `HookSession` 与可变的会话状态，必须分开。**
+
+| 角色 | 类型 | 生命周期 | 持有者 |
+|---|---|---|---|
+| `HookSession` | 不可变（本轮参数快照） | 一轮 | 框架 |
+| `SessionState` | 可变 + 可持久化（turnId 序列、熔断计数） | 会话，跨轮 | **App 侧**（DataStore） |
+
+理由：
+
+1. `HookSession` 进入 `ChatEngine` / `HookRunner` 的签名与 1037 条断言，改它可变 = 全链路污染。
+2. 熔断位需要"半开 10 分钟"这种**时间态**，放不可变对象里无意义。
+3. B 侧无状态的原则（`B-DESIGN.md` §10）只允许它**读**位、不写。写的一方必须在 B 之外。
+
+所以做法是：`App` 维护 `SessionState`，每轮读出来，**构造** `HookSession` 时把 `turnId` / `degraded` 填进去。字段本身只读。
+
+## 3. 字段设计
+
+### 3.1 `HookSession` 加两个字段（向后兼容）
+
+```kotlin
+data class HookSession(
+    val id: String,
+    …现有 8 个…
+    val turnId: String? = null,      // 未接线的旧路径允许为 null
+    val degraded: Boolean = false,   // 默认 false，现有断言不破
+)
+```
+
+**断言规则**：两字段都有默认值 → 现有 1037 条不动；新增断言单独列（§5）。
+
+### 3.2 `turnId`
+
+```
+格式      = "${conversationId}#${seq}"
+生成方    = App 侧 SessionState.turnSeq（每轮 +1；会话内单调）
+重启      = seq 归零，允许（日志按 conversationId 分段读，跨段用时间戳对齐）
+落库      = 与消息 id 并存，`messages.turnId`（可选列，供调试面板反查）
+```
+
+**为什么不持久化 seq**：跨重启保持序号收益极低（日志本来就是按会话读），成本是每条消息加一列 + 迁移。先用内存，真有需要再升。
+
+### 3.3 `degraded`
+
+```
+生成方    = App 侧 CircuitBreaker（DataStore 持久化，key = "circuit:${conversationId}"）
+写入      = 熔断器在 连续失败 2 次时置 true；半开成功置 false
+B 侧      = 只读：true 时输出 OutputDegraded（OUTPUT.md §4.2），不改位
+```
+
+## 4. 熔断器规格（A 侧唯一状态机）
+
+| 项 | 定值 | 备注 |
+|---|---|---|
+| 统计对象 | `route_error` / `index_failed` | **`index_failed` 属 A 域**：卡片索引任务是 A 侧后台作业，不是 B 侧补救 |
+| 计数维度 | 会话级（`conversationId`），持久化 | 新会话从零计 |
+| 阈值 | 连续 2 次 | `ROUTING.md` §8.2 |
+| 半开 | 10 分钟放 1 个请求；成功清位、失败重新计时 | 半开期间 `decision=half_open`、`degraded` 视为 false |
+| 存储 | `DataStore` 两项：`count` / `failAt` | 掉电不丢，避免"每次冷启动都重新熔断" |
+
+**与 B 侧的边界**（回扣 BB1）：B 侧的补救失败、格式失败**不进熔断**（它们可降级、不阻断后续轮）；B 侧只在 `degraded=true` 时多输出一条 Notice。
+
+## 5. 断言（框架侧，纯逻辑可测）
+
+| # | 断言 | 位置 |
+|---|---|---|
+| S1 | 新字段缺省时，`HookSession` 构造与序列化结果不变（兼容旧调用） | 框架 |
+| S2 | `turnId` 为空时，`route:turn` 的 `request_id=` 打 `-`，不崩 | 框架 |
+| S3 | `degraded=true` → B 侧输出 `OutputDegraded`；`false` → 永不输出 | 框架 |
+| S4 | 熔断器：第 2 次失败置位；半开成功后清位；半开失败恢复 | App（DataStore） |
+| S5 | 新会话（新 `conversationId`）继承不了旧会话的 `degraded` | App |
+| S6 | `turnId` 在同一 `conversationId` 内单调递增 | App |
+
+## 6. 交叉引用要同步改的位置
+
+| 文档 | 改动 |
+|---|---|
+| `ROUTING.md` §8.2 | "A 侧置位"补一句"经 `SESSION.md` §4 的熔断器" |
+| `OUTPUT.md` §4.3 | `OutputReport.turnId` 改为直接取 `HookSession.turnId` |
+| `OUTPUT.md` B3 | `TurnResult.hadToolCalls` 归入 B 侧（不属于本文件） |
+| `B-DESIGN.md` §10 | "不维护跨轮计数" 补指针：位由 `SESSION.md` §4 提供 |
+
+## 7. 待定
+
+1. **`messages.turnId` 落列还是不落**：不落，调试面板用会话 + 时间对齐；落列便于反查但多一次迁移。倾向前者。
+2. **`seq` 是否进 DataStore**：见 §3.2，先内存。
+3. **`circuit:` 键按会话还是全局**：按会话（§4 已定）。全局熔断需要用户层提示，另议。
+
+## 8. 实施顺序
+
+本文件是 **B0 的前置**：
+
+```
+S1–S6 + HookSession 两字段
+  → B0（OutputReport，直接读 HookSession.turnId）
+  → B3（hadToolCalls，仍属 B 侧）
+```
+
+不依赖记忆单的任何一项；与 `content_kind` / `message_tags` 迁移无冲突（本文件不加 DB 迁移）。

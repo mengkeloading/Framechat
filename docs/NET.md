@@ -1,0 +1,123 @@
+# 网络与通道契约 · 初版
+
+状态：初版，待评审。补齐 `OUTPUT.md` 反复引用但未定义的下半段："流是怎么来的"。
+范围：双通道（OpenAI 兼容 / Anthropic 兼容）、SSE 事件、工具循环、错误分类、`is_error` 的通道差异。
+
+---
+
+## 1. 两条通道，一套语义
+
+| | OpenAI 兼容 | Anthropic 兼容 |
+|---|---|---|
+| 请求组装 | `framework/core/RequestBuilder.build`（`RequestBuilder.kt:36`） | `ChatViewModel.buildAnthropicRequestNow`（VM 内，100 行） |
+| 流解析 | 扁平 delta（`SseParser.extractDelta/extractReasoning/extractToolCall`） | 块式生命周期（`net/anthropic/AnthropicStreamParser.kt`） |
+| 客户端工具 | 执行（`ToolRunner`） | **不执行、不存**（`AnthropicStreamParser.kt:157`） |
+| `is_error` | 无此字段，靠 `content` 结构表达 | `tool_result.is_error` 一等字段 |
+
+**语义统一在 `StreamEvent`（11 种）**：上层不关心通道，只消费 `StreamEvent`。
+
+```
+Content / Reasoning / ToolCallDelta
+BlockStart / TextDelta / ThinkingDelta / SignatureDelta / CitationDelta / BlockStop
+Title / Stopped
+```
+
+---
+
+## 2. 两种 delta 形状
+
+### OpenAI（扁平，无 index 归属）
+
+```
+choices[0].delta.content          → Content
+choices[0].delta.reasoning_content → Reasoning
+choices[0].delta.tool_calls[{index,id,function.name,function.arguments}]
+                                   → ToolCallDelta（index 分片，拼完再解析）
+```
+
+### Anthropic（块式，index 必须归属）
+
+```
+content_block_start  → BlockStart
+content_block_delta:
+    text_delta        → TextDelta
+    thinking_delta    → ThinkingDelta
+    signature_delta   → SignatureDelta（续写凭据，原样保存，不回传上游）
+    input_json_delta  → ToolCallDelta（碎片拼 JSON）
+content_block_stop   → BlockStop
+message_delta        → Stopped(reason) + usage
+```
+
+**铁律**（回扣 `OUTPUT.md` §2.2）：
+
+- 一切按 `index` 归属，禁止"当前块"隐式状态。
+- `input_json_delta` 碎片**不解析**，`BlockStop` 后整体解析；空 args 归一为 `{}`。
+- 工具参数非法 JSON → 回传 `{"INVALID_JSON": raw}` + `is_error`（Anthropic）/ 仅 `content`（OpenAI）。
+
+---
+
+## 3. 工具循环（`ChatEngine.runTurn`）
+
+```
+while round < session.maxToolRounds(默认 3):
+    发请求 → 收集流
+    toolCalls 为空 → 结束，跑 B 侧管线
+    否则:
+        对每个 call: ToolRunner.execute(name, argsJson)
+        结果追加为 role=tool 消息（携带 call.id）
+        round += 1
+超过 → TurnResult.Truncated(text, rounds)
+```
+
+**当前缺口（B3 要补）**：`TurnResult` 没有"本轮是否发生过 tool_calls"，B 侧只能靠 `pendingImageTool` 三个标志猜。B3 改为 `ChatEngine` 直接回报。
+
+---
+
+## 4. 错误分类（`ErrorMapper`）
+
+| 类型 | 例 | `retryable` |
+|---|---|---|
+| 网络 | 超时、连接重置、5xx | true |
+| 协议 | 4xx（400/401/403/404/409） | **false**（参数或鉴权错，重试无用） |
+| 内容 | 模型空回、`content_filter` | 视情况 |
+
+**B 侧的失败三分类**（`OUTPUT.md` §8）建立在此之上：
+
+- `retryable=true` → 可恢复（提示 + 有限重试）
+- `retryable=false` → 可降级（回原文 + `RemediationFailed`）
+- 原文也没有 → 不可降级（必须显式告知）
+
+---
+
+## 5. `is_error` 跨通道差异（必须写死）
+
+| 通道 | 载体 | 现状 |
+|---|---|---|
+| OpenAI 兼容 | 无 `is_error` 字段；用 `content` 里的 `{"INVALID_JSON": raw}` 结构表达 | 实现即如此 |
+| Anthropic | `tool_result.is_error: true` 一等字段 | **暂无消费点**（客户端 `tool_use` 不执行不存），接入时由组装点输出 |
+
+**两条约束**：
+
+1. `Message.toJson()`（OpenAI 形状）**永不输出 `is_error`**——自建网关遇到未知字段直接 400，不是忽略。
+2. 断言只能测"状态位 + content 结构"，不能声称"Anthropic 序列化已测"。
+
+---
+
+## 6. 搜索与生图（服务端工具，Anthropic 专属）
+
+```
+server_tool_use            → 服务端工具（web_search / web_fetch）
+web_search_tool_result     → SearchResult
+web_fetch_tool_result      → FetchResult
+```
+
+B 侧把 `SearchResult` / `FetchResult` 归为**过程块**（`OUTPUT.md` §4.4），默认折叠。
+生图轮次会**过滤掉 Text 块**（`ChatViewModel` 的 `timeline.filterNot { it is Text }`）——这是现状行为，B 侧不改它，但必须在文档里承认它是"有损"的（原文仍在 DB）。
+
+---
+
+## 7. 待定
+
+1. **`TurnResult.hadToolCalls`**：B3 落地，本文件只引用不实现。
+2. **Anthropic 客户端工具**：当前不执行。要接 `is_error` 输出，必须先接客户端工具，再进 `buildAnthropicRequestNow`。
+3. **usage / token 统计**：`Stopped` 事件带 usage，是否入 `OutputReport` 待定（成本面板需要）。
