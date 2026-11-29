@@ -16,6 +16,8 @@
 
 **语义统一在 `StreamEvent`（11 种）**：上层不关心通道，只消费 `StreamEvent`。
 
+**已知债（CC4）**：两通道的请求组装位置不对称——OpenAI 在框架（`RequestBuilder`），Anthropic 在 VM（`buildAnthropicRequestNow`）。这是历史遗留，本文件**只记录、不改**；收敛方案（把 Anthropic 组装下沉到框架或统一 `RequestBuilder`）单列提案。在此之前，任何"改请求形状"的改动都要同时核对两处。
+
 ```
 Content / Reasoning / ToolCallDelta
 BlockStart / TextDelta / ThinkingDelta / SignatureDelta / CitationDelta / BlockStop
@@ -52,7 +54,9 @@ message_delta        → Stopped(reason) + usage
 
 - 一切按 `index` 归属，禁止"当前块"隐式状态。
 - `input_json_delta` 碎片**不解析**，`BlockStop` 后整体解析；空 args 归一为 `{}`。
-- 工具参数非法 JSON → 回传 `{"INVALID_JSON": raw}` + `is_error`（Anthropic）/ 仅 `content`（OpenAI）。
+- 工具参数非法 JSON → 回传 `{"INVALID_JSON": raw}`；`is_error` 只用于 Anthropic，OpenAI 无此字段（**与 §5 一致**，见下）。
+
+**`is_error` 的通道差异在这里先点破，§5 再展开**：OpenAI 兼容协议没有 `is_error`，错误只能靠 `content` 里的 `INVALID_JSON` 结构表达；Anthropic 有一等字段 `tool_result.is_error=true`。两者不能混用——给 OpenAI 通道发 `is_error` 会被自建网关当未知字段拒掉（400）。
 
 ---
 
@@ -93,8 +97,8 @@ while round < session.maxToolRounds(默认 3):
 
 | 通道 | 载体 | 现状 |
 |---|---|---|
-| OpenAI 兼容 | 无 `is_error` 字段；用 `content` 里的 `{"INVALID_JSON": raw}` 结构表达 | 实现即如此 |
-| Anthropic | `tool_result.is_error: true` 一等字段 | **暂无消费点**（客户端 `tool_use` 不执行不存），接入时由组装点输出 |
+| OpenAI 兼容 | **不发** `is_error`；错误只靠 `content` 里的 `{"INVALID_JSON": raw}` 表达 | 实现即如此 |
+| Anthropic | `tool_result.is_error: true`（一等字段），`content` 仍放 `INVALID_JSON` | **暂无消费点**（客户端 `tool_use` 不执行不存），接入时由组装点输出 |
 
 **两条约束**：
 

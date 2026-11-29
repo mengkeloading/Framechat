@@ -60,12 +60,22 @@ data class HookSession(
 
 ```
 格式      = "${conversationId}#${seq}"
-生成方    = App 侧 SessionState.turnSeq（每轮 +1；会话内单调）
+定义      = conversationId 即 Room `conversations.id`（`ChatViewModel.conversationId`），是会话的唯一标识
+生成方    = App 侧 SessionState.turnSeq（每轮 +1；会话内单调，以 conversationId 为 key）
 重启      = seq 归零，允许（日志按 conversationId 分段读，跨段用时间戳对齐）
 落库      = 与消息 id 并存，`messages.turnId`（可选列，供调试面板反查）
 ```
 
 **为什么不持久化 seq**：跨重启保持序号收益极低（日志本来就是按会话读），成本是每条消息加一列 + 迁移。先用内存，真有需要再升。
+
+**与 B6"未记录"的关系（CC1）**——两件事不同层，别混：
+
+| 层 | 数据 | 是否落库 | 后果 |
+|---|---|---|---|
+| 会话标识 | `turnId` | **不落**（`messages.turnId` 列，§7 待定） | 重启后日志与消息按 `conversationId` + 时间戳对齐，不能精确到轮 |
+| 可解释信息 | `OutputReport` | **不落**（`OUTPUT.md` §9） | B6 长按菜单跨会话显示"未记录" |
+
+即：`turnId` 不落库影响的是"调试对齐"，`OutputReport` 不落库影响的是"用户可解释性"。B6 的"未记录"是后者，**不因 `turnId` 不落库而加剧**。若将来 §7-1 决定 `turnId` 落列，也只是把"对齐"变成"精确"，不改变 B6。
 
 ### 3.3 `degraded`
 
@@ -79,7 +89,15 @@ B 侧      = 只读：true 时输出 OutputDegraded（OUTPUT.md §4.2），不�
 
 | 项 | 定值 | 备注 |
 |---|---|---|
-| 统计对象 | `route_error` / `index_failed` | **`index_failed` 属 A 域**：卡片索引任务是 A 侧后台作业，不是 B 侧补救 |
+| 统计对象 | `route_error` / `index_failed` | 见下 |
+
+**为什么这两类"可观测"，补救失败不是（CC3）**：
+
+- `route_error`：路由是 A 侧前台同步调用，抛异常当场就在 A 侧手里。
+- `index_failed`：卡片索引虽是后台作业，但**任务本身是 A 域代码**（`ROUTING.md` 的施工单），它在失败回调里直接调 `CircuitBreaker.record("index_failed")`——不需要任何 B→A 通道，因为失败方与熔断器同域。
+- `remediate_failed`（B 侧）：失败方在 B 域，要进 A 侧熔断就得 B 回写会话状态，违反"B 无状态"。所以**不进**（回扣 `MEMORY-PLAN` 的 BB1）。
+
+一句话判据：**谁在自己域里能直接触达熔断器，谁才进统计**。
 | 计数维度 | 会话级（`conversationId`），持久化 | 新会话从零计 |
 | 阈值 | 连续 2 次 | `ROUTING.md` §8.2 |
 | 半开 | 10 分钟放 1 个请求；成功清位、失败重新计时 | 半开期间 `decision=half_open`、`degraded` 视为 false |
