@@ -159,6 +159,10 @@ class ChatViewModel(
     private var currentTurnId: String? = null
     private var currentDegraded = false
 
+    // B0：输出侧报告，内存 N=20，不落库（OUTPUT.md §9）；B6 长按菜单读它。
+    private val outputReports = ArrayDeque<Pair<String, mychat.framework.entity.OutputReport>>()
+    private val maxOutputReports = 20
+
     private var loadingLabel by mutableStateOf<Pair<String, String>?>(null)
 
     internal var loadingWordsUseThemeColor by mutableStateOf(true)
@@ -3210,6 +3214,18 @@ class ChatViewModel(
                     selected = pendingSelected,
                 )
                 if (hookB is HookBResult.Rewrite) shownContent = hookB.text
+                val outputReport = mychat.framework.entity.OutputReport(
+                    turnId = currentTurnId,
+                    rewritten = hookB is HookBResult.Rewrite,
+                )
+                storeOutputReport(replyId, outputReport)
+                if (BuildConfig.DEBUG) {
+                    com.simplechat.app.log.UsageLog.record(
+                        "output:" + outputReport.usedSource +
+                            " rewritten=" + outputReport.rewritten +
+                            " turn=" + currentTurnId
+                    )
+                }
                 recordHookTrace()
             }
 
@@ -3736,6 +3752,18 @@ class ChatViewModel(
 
     /** 只替换目标那一条，其余列表项保持引用不变 —— 避免整列表重组。 */
     /** 钩子轨迹落到日志：debug 才打，release 里这一整段会被常量折叠掉。 */
+    /** B0：写入输出侧报告，按 replyId 去重，超过 [maxOutputReports] 淘汰最旧。 */
+    private fun storeOutputReport(id: String, report: mychat.framework.entity.OutputReport) {
+        val idx = outputReports.indexOfFirst { it.first == id }
+        if (idx >= 0) outputReports.removeAt(idx)
+        outputReports.addLast(id to report)
+        while (outputReports.size > maxOutputReports) outputReports.removeFirst()
+    }
+
+    /** B6 长按菜单读；未命中或已淘汰返回 null（此时 UI 显示“未记录”）。 */
+    internal fun outputReportFor(id: String): mychat.framework.entity.OutputReport? =
+        outputReports.lastOrNull { it.first == id }?.second
+
     private fun recordHookTrace() {
         val trace = hookRunner.lastTrace().joinToString("\n") { it.toString() }
         lastHookTrace = trace

@@ -9,6 +9,7 @@ import mychat.framework.core.TurnResult
 import mychat.framework.hook.AuditLog
 import mychat.framework.hook.Caps
 import mychat.framework.hook.GatedHostBridge
+import mychat.framework.entity.OutputReport
 import mychat.framework.hook.HookAResult
 import mychat.framework.hook.HookBResult
 import mychat.framework.hook.HookRunner
@@ -48,6 +49,7 @@ fun main() {
     prefixTests()
     toolTurnSkipsHookBTests()
     hookSessionNewFieldTests()
+    outputReportTests()
 
     println()
     println("PASS $passed / ${passed + failures.size}")
@@ -227,6 +229,26 @@ private fun hookSessionNewFieldTests() {
     val json = s2.toJson().encode()
     check("HookSession: toJson 不含 turnId", "turnId" !in json, json)
     check("HookSession: toJson 不含 degraded", "degraded" !in json, json)
+}
+
+/**
+ * B0：`OutputReport`（输出侧报告，`OUTPUT.md` §4.3）。
+ * 只验结构层不变式：默认占位值 + `usedSource` 优先级。B 侧逻辑后续再接。
+ */
+private fun outputReportTests() {
+    val r = OutputReport()
+    eq("OutputReport: 默认 turnId null", null, r.turnId)
+    eq("OutputReport: 默认 rewritten false", false, r.rewritten)
+    eq("OutputReport: 默认 usedSource none", OutputReport.SOURCE_NONE, r.usedSource)
+
+    eq("OutputReport: strongest 优先 similarity", OutputReport.SOURCE_SIMILARITY,
+        OutputReport.strongest("route", "similarity", "none"))
+    eq("OutputReport: strongest 无 similarity 时取 inference", OutputReport.SOURCE_INFERENCE,
+        OutputReport.strongest("inference", "route"))
+    eq("OutputReport: strongest 非法值被忽略", OutputReport.SOURCE_ROUTE,
+        OutputReport.strongest("bogus", "route"))
+    eq("OutputReport: 全非法回落 none", OutputReport.SOURCE_NONE,
+        OutputReport.strongest("bogus", null))
 }
 
 /**
