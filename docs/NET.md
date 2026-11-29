@@ -58,6 +58,8 @@ message_delta        → Stopped(reason) + usage
 
 **`is_error` 的通道差异在这里先点破，§5 再展开**：OpenAI 兼容协议**不发** `is_error`，错误只能靠 `content` 里的 `INVALID_JSON` 结构表达；Anthropic 有一等字段 `tool_result.is_error=true`。两者不能混用——给 OpenAI 通道发 `is_error` 会被自建网关当未知字段拒掉（400）。
 
+**"Anthropic 发"是谁发（EE2）**：构造 `tool_result` 块的是 **App 层的 `buildAnthropicRequestNow`**（把 `ToolRunner` 结果包成 `tool_result`，错误时加 `is_error: true`），**不是框架**——框架的 `Message`/`toJson()` 是 OpenAI 形状，永远不会产出 `is_error`。今天没有这个构造点，是因为客户端 `tool_use` 不执行不存（§1）；一旦接入客户端工具，就在此处补，且必须与 OpenAI 通道共用同一份 `INVALID_JSON` 的判定（谁产生失败的那一层），两个通道只是**序列化字段不同**。
+
 ---
 
 ## 3. 工具循环（`ChatEngine.runTurn`）

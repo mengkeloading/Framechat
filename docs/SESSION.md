@@ -99,14 +99,24 @@ B 侧      = 只读：true 时输出 OutputDegraded（OUTPUT.md §4.2），不�
 
 **实现层（DD2，必须写死）**：
 
-| 组件 | 所在层 | 说明 |
+| 组件 | 所在层 | 触发方式 |
 |---|---|---|
 | `CircuitBreaker`（计数、`record`、`isDegraded`、半开计时） | **App 层**（`DataStore` 持久化） | 唯一可变状态机 |
-| 卡片索引任务的失败回调 | **App 层** | 直接调 `CircuitBreaker.record("index_failed")` |
-| 路由异常的捕获 | App 层包住框架调用 | 调 `record("route_error")` |
+| 卡片索引任务的失败回调 | App 层 | 直接调 `record("index_failed")` |
+| 路由异常 | App 层**读返回值**，不是 try/catch | 见下 |
 | 框架层（`ChatEngine` / `HookRunner`） | **只读 `HookSession.degraded`** | 不计数、不调 `record`、不持有熔断器 |
 
-即：熔断器整体活在 App 层，框架只是每轮读一个布尔。
+**`route_error` 怎么捕获（EE1，关键）**：路由异常**发生在框架内部**（`ButlerManager.route` 里），App 层用 try/catch 包不住它——框架早就把异常吞成返回值了：
+
+```kotlin
+// framework/butler/ButlerManager.kt:47
+runCatching { current(butlerId).route(query, metas) }
+    .getOrElse { RouteResult(emptyList(), "error") }   // 异常 → reason = "error"
+```
+
+所以 App 层的正确做法是：**拿到 `RouteResult` 后判断 `reason == "error"` 再 `record("route_error")`**，而不是在调用点套 try/catch。这样框架保持 fail-open 不变，统计信号由返回值带出。
+
+即：熔断器整体活在 App 层，框架只读布尔 + 用 `reason` 字符串把失败带出来。
 
 **为何统计 `route_error` / `index_failed`，而不统计补救失败（CC3 判据）**：
 
