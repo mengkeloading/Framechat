@@ -1713,7 +1713,7 @@ fun ChatScreen(
                     butlerId = vm.butlerId,
                     onPickButler = { vm.setButlerId(it) },
                     onOpenAtomPanel = { atomPanel = true },
-                    atomActive = vm.thinkingModuleOn || vm.memoryModuleOn,
+                    atomActive = vm.webSearchOn || vm.thinkingLevel != ReasoningLevel.OFF || vm.memoryModuleOn,
                     streaming = vm.isStreaming,
                     onSend = { if (imageMode) submitImage(imageFieldState.text.toString()) else submitComposer() },
                     onStop = { vm.stop() },
