@@ -53,6 +53,7 @@ jobs:
 
       # 依赖方向：framework 零 Android 依赖、内层包不反向依赖 ui、ui -> data 只减不增
       - name: 架构依赖检查
+        working-directory: .
         run: sh scripts/arch-check.sh
 
       # 契约自测：131 + 23 条断言。这一步挂了，说明是框架的问题，不是 App 的
