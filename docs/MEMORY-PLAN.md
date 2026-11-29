@@ -52,8 +52,9 @@
 
 加固（防止将来跳号）：
 
+- **当前实测值**（`rg -c "MIGRATION_"` 得 46 次命中 = 23 个定义 + 23 个列表项，故 `MIGRATIONS.size = 23`；`version = 25`）。
 - **不变式**：`MIGRATIONS.size == AppDatabase.version - MIN_SUPPORTED_VERSION`，其中 `MIN_SUPPORTED_VERSION = 2`（迁移链从 `MIGRATION_2_3` 开始）。
-  代入当前值：`23 == 25 - 2` ✓；加一次迁移 `24 == 26 - 2` ✓；再加一次 `25 == 27 - 2` ✓。
+  代入：`23 == 25 - 2` ✓；加一次迁移 `24 == 26 - 2` ✓；再加一次 `25 == 27 - 2` ✓。
 - 每加一次迁移，必须同时加一条"从上一版升级"的 Robolectric 测试。
 
 ---
@@ -167,8 +168,10 @@ RecallResult.reason    = EXACT（不新增 kind，避免下游 when 分支漏改
 | 文件 | 动作 |
 |---|---|
 | `framework/memory/LayeredRecall.kt` | `exactMatch` 命中后按 `TagStrength.current(tag, now) < ARCHIVE_BELOW` 走归档分支：只给名字、`depth="archived"`、`summary=null`、`fallbackText=""`；**函数签名不变** |
-| `ui/chat/ChatScreen.kt` / 渲染 `RecallHit` 的地方 | `depth=="archived"` 时追加「（已归档）」 |
+| `framework/memory/TagMemory.kt` 的 `formatBlock(hit, related)` | **真正生成注入文本的地方在这里**（`formatBlock` 拼 `【回忆】` 块）。`depth=="archived"` 时只输出名字 + 「（已归档）」，不输出 summary / fallbackText / “相关内容”列表 |
 | `framework/memory/LayeredRecall.kt` | 日志改为 `recall:exact tag=… archived=1`（未归档时保留原格式） |
+
+**不涉及 UI 层**：`RecallHit` 不是直接给 Compose 渲染的，它经 `TagMemory.formatBlock` 拼成文本、由 `HookRunner.withBlocks` 注入。`ChatScreen.kt` 只收到最终字符串——所以 EE1 指出的引用是错的，已改正。
 
 **测法写死（CC4）**：
 
@@ -269,7 +272,7 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 不得为 mentions 另写一套正则或分隔符。
 
 断言：名字 "Kotlin 协程" → mentions 含 "Kotlin" 与 "协程"；
-     不含空串；每项长度 2..NAME_LIMIT(20)；总数 ≤ 5。
+     不含空串；每项长度 2..`Tagger.NAME_LIMIT`(20)；总数 ≤ `Mentions.MAX`(5)。
 ```
 
 也就是说 `mentions` 与"精确召回命中"必须由**同一个函数**决定，否则会出现"能召回到、但没进提及层"的错位。
