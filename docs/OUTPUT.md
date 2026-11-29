@@ -106,6 +106,9 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
 3. **思考与正文永不混**。`thinking_delta` 只能进 `Thinking` 块；`reasoning_content` 永不回传上游（硬约束 2）。
 4. **B 钩子不作用于增量**。B 在流结束后对组装结果执行一次；**流式过程中不存在「部分改写」**。
 5. **改写导致正文跳变（已知 UX 代价）**：用户已经看到流式正文，B 改写后要整体替换，视觉上会“跳”。可选缓解：改写发生后给一条 `Notice`（「已整理格式」）并在折叠区保留原文。**不做**：流式期间不显示文本（首字延迟不可接受）。
+6. **`HIDE` 同样会跳变，而且更明显（V2）**：改写是「文字变了」，`HIDE` 是「文字消失」——用户刚看到的一段套话突然没了。两者的处理不同：
+   - 本轮：保持「删除」语义，但必须记 `output:hide segments=<n>`，并在 `OutputReport.hidden` 里留数；若要告知用户，用 `Notice`（优先级最低）。
+   - 后续可选增强：把 `HIDE` 改成「移入折叠区」（`ToolUse(kind="hidden")` 或新块类型），这样名字（hide = 隐藏）与行为一致，且不丢数据。代价：落库内容与现有行为不同，需迁移判定。
 
 ---
 
@@ -113,7 +116,7 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
 
 ```
 上游流结束
-  → ① 工具轮次判定（有 tool_calls：跳过 ②④⑤，只做 ⑥）
+  → ① 工具轮次判定（有 tool_calls：跳过 ②④⑤，**仍做 ③⑥⑦**）
   → ② B 钩子（模块改写：Rewrite 替换正文；Invoke 转调）
   → ③ 指令处理（HIDE / USED / EXPAND，剥标记、取 meta）
   → ④ 格式检查（逐模块：marks / required / missing）
@@ -123,6 +126,8 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
 ```
 
 **为什么 ④ 必须在 ② 之后**：模块改写可能引入或破坏格式标记，检查必须针对最终正文。今天的实现顺序正是如此（`computeOutput` → `checkFormats`），但 ⑤ 在 VM 里，与 ⑥ 脱节。
+
+**为什么工具轮次只跳过 ②④⑤（V1）**：③ 不能跳。模型在工具轮次也可能写 `[[!USED:…]]` / `[[!EXPAND:…]]`；跳过指令处理会让协议标记直接漏到用户眼前。所以工具轮次是「不改写、不检查、不补救，但照样剥标记、照样生成报告」。
 
 **为什么 ⑤ 在一次调用封顶**：`FormatRemediation.MAX_ATTEMPTS = 1`。两次补救的边际收益远低于成本，且会拉长首字到终稿的延迟。
 
@@ -153,8 +158,9 @@ B 侧要新增（按需，不全做）：
 | `RemediationFailed(reason)` | 补救调用失败/超时 | "格式整理失败，已显示原始回答" |
 | `ToolTurnRewritten` | 理论上不出现（工具轮跳过） | 仅诊断，不上 UI |
 | `OutputDegraded(reason)` | 见 §8 | "当前采用更稳妥的处理方式" |
+| `OutputFallback` | 正文被 HIDE 删光且无过程块 → 回落原文 | "已恢复原始回答" |
 
-约束：**一条回复最多 1 条 Notice**；多条时按优先级取（`OutputDegraded` > `RemediationFailed` > `FormatNotMet`）。理由是 UI 只能放一行。
+约束：**一条回复最多 1 条 Notice**；多条时按优先级取（`OutputDegraded` > `RemediationFailed` > `FormatNotMet` > `OutputFallback`）。理由是 UI 只能放一行。
 
 ### 4.3 注解（OutputReport）
 
@@ -210,8 +216,19 @@ data class OutputReport(
 技能：代码审查（置信度 HIGH，margin 0.21）
 改写：no_fluff 隐藏 1 段套话
 格式：满足（3 项标记）
-声明：模型未声明（推断 used=skill_code）
+声明：模型未声明（未采信）        ← usedDeclared
+推断：used=skill_code            ← usedInferred（框架推断）
 ```
+
+**`usedDeclared` 与 `usedInferred` 必须分两行展示，不合并（V4）**：
+
+| 情况 | 声明行 | 推断行 |
+|---|---|---|
+| 模型写了 `[[!USED:x]]` | `声明：x（未采信）` | `推断：used=y` |
+| 模型没写 | `声明：无` | `推断：used=y` / `推断：未知` |
+| 推断不可用（未启用模块） | 同上 | `推断：未记录` |
+
+绝不允许把 `usedDeclared` 直接当成结论展示——`[[!USED]]` 实测 0/6，它只能作为“模型自己怎么说”的旁证。
 
 拿不到的数据**必须显示"未记录"**，不能编。这是这条链路唯一的可靠性底线。
 
@@ -249,6 +266,7 @@ output:expand id=<id> names=[...]
 output:format id=<id> module=<id> missing=[...] any_used=<0|1>
 output:remediate id=<id> status=<ok|replaced|still_missing|error> calls=<0|1>
 output:notice id=<id> kind=<...>
+output:fallback id=<id> reason=<hided_all_no_blocks>
 output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 ```
 
@@ -261,10 +279,10 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | 情况 | 行为 | 用户可见 |
 |---|---|---|
 | B 钩子抛异常 | fail-open 当 pass（与 A 一致），记 `hook` trace | 无 |
-| 指令删光全文 | 先看 §2.1 的分层结果：有过程块或纯协议消息 → **允许空正文**；都没有 → 回到改写前的原文 | 有过程块时显示折叠行；否则无（宁可多一行套话，也不要空白气泡） |
+| 指令删光全文 | 先看 §2.1 的分层结果：有过程块或纯协议消息 → **允许空正文**；都没有 → 回到改写前的原文，记 `output:fallback` | 有过程块时显示折叠行；回落时给 `OutputFallback`（最低优先级） |
 | 格式不达标且补救失败 | 保留原文，记 `still_missing` | `FormatNotMet` 或 `RemediationFailed` |
 | 补救调用超时 | 同失败；补救请求不重试 | `RemediationFailed(timeout)` |
-| 工具轮次 | 跳过 ②④⑤，只做 ⑥ | 无 |
+| 工具轮次 | 跳过 ②④⑤；**③⑥⑦ 照做**（否则 `[[!USED]]` 会漏到屏幕上） | 无 |
 | `Notice` 组装失败 | 不允许：Notice 是纯值对象，构造即成功 | — |
 
 **原则**：B 侧任何失败都不许让正文变空或变短。
@@ -295,10 +313,10 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B5 | 格式缺失 → `FormatCheckResult.missing` 正确；`anyUsed=false` 时 `noFormatAtAll=true` | 框架 |
 | B6 | 补救返回 `replaced` → 正文变长/变短都允许，但不得为空；`still_missing` → 正文不变 | 框架 |
 | B7 | `OutputReport` 字段完整性：`rewritten=true` 时必有 `rewriteModule` | 框架 |
-| B8 | Notice 优先级：多条件同时成立时只留一条，且按 `OutputDegraded > RemediationFailed > FormatNotMet` | 框架 |
+| B8 | Notice 优先级：多条件同时成立时只留一条，且按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` | 框架 |
 | B9 | `OutputReport` 里不含 `reasoning_content` 的任何片段 | 框架 |
 | B10 | 任何 `OutputReport` 文本字段在进入下一轮前被转义（`[[` → `[\[`） | 框架 |
-| B11 | 折叠不截断：过程块原文长度 = 收到长度；`HIDE` 对过程块记 `ignored` | 框架 |
+| B11 | 折叠不截断：过程块原文长度 = 收到长度 | 框架 |
 | B12 | 空正文三条准入：有过程块 / 纯协议消息 / 否则回落原文；三者互斥且有优先级 | 框架 |
 | B13 | 空正文的 assistant 消息不进入下一轮 history | 框架 |
 | B14 | 指令处理不经过 B 钩子（模块看不到 `USED` / `HIDE` 的 meta） | 框架 |
@@ -308,6 +326,9 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B18 | `thinking_delta` 不进正文；`reasoning` 永不出现在上行请求里 | 框架 |
 | B19 | `SignatureDelta` 原文保留，且不污染任何文本块 | 框架 |
 | B20 | 改写后展示文本必须整体替换（不得与已流式渲染的内容拼接） | VM 逻辑（可纯逻辑测） |
+| B21 | `HIDE` 作用于过程块 → 记 `ignored`，过程块原文不变（与 B11 分开测） | 框架 |
+| B22 | 回落原文时记 `output:fallback`，且 Notice 按 `OutputDegraded > RemediationFailed > FormatNotMet > OutputFallback` 取一条 | 框架 |
+| B23 | 长按菜单展示两行：`声明`（标未采信）与 `推断`，不得合并成一行 | VM 逻辑 |
 
 ---
 
