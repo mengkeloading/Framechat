@@ -1029,6 +1029,9 @@ class ChatViewModel(
                 if (stored.enabledModules.isNotEmpty()) {
                     currentTurnId = sessionState?.nextTurnId(conversationId)
                     currentDegraded = circuitBreaker?.isDegraded(conversationId) ?: false
+                    if (currentDegraded) {
+                        com.simplechat.app.log.UsageLog.record("circuit:degraded conv=" + conversationId)
+                    }
                     val hookSession = HookSession(
                         id = conversationId,
                         title = currentConversationTitle.orEmpty(),

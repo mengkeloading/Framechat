@@ -23,6 +23,7 @@ import mychat.framework.hook.ModulePackage
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.hook.UsageInference
 import mychat.framework.json.parseJson
+import mychat.framework.session.CircuitBreakerState
 import kotlin.system.exitProcess
 
 private var passed = 0
@@ -50,6 +51,7 @@ fun main() {
     toolTurnSkipsHookBTests()
     hookSessionNewFieldTests()
     outputReportTests()
+    circuitBreakerStateTests()
 
     println()
     println("PASS $passed / ${passed + failures.size}")
@@ -249,6 +251,43 @@ private fun outputReportTests() {
         OutputReport.strongest("bogus", "route"))
     eq("OutputReport: 全非法回落 none", OutputReport.SOURCE_NONE,
         OutputReport.strongest("bogus", null))
+}
+
+/**
+ * SESSION.md §4：熔断状态机（纯逻辑，`CircuitBreakerState`）。
+ * 不依赖真机/异常——直接喂事件验证阈值、半开、命中清零、empty 不重置。
+ */
+private fun circuitBreakerStateTests() {
+    val t0 = 1_000L
+    val h = CircuitBreakerState.HALF_OPEN_MILLIS
+
+    eq("breaker: 初始未熔断", false, CircuitBreakerState().isDegraded(t0))
+    eq("breaker: 1 次失败未到阈值", false, CircuitBreakerState().recordFailure(t0).isDegraded(t0))
+
+    // 连续 2 次 → 熔断
+    val tripped = CircuitBreakerState()
+        .recordFailure(t0)
+        .recordFailure(t0 + 1_000)
+    eq("breaker: 连续 2 次即熔断", true, tripped.isDegraded(t0 + 2_000))
+
+    // 半开：超过半开窗口后放探测请求
+    eq("breaker: 半开窗口内仍熔断", true, tripped.isDegraded(t0 + 2_000))
+    eq("breaker: 超半开窗口则放行", false, tripped.isDegraded(t0 + 2_000 + h))
+
+    // hit 清零
+    eq("breaker: 命中清零后未熔断", false, tripped.clear().isDegraded(t0 + h + 1))
+
+    // empty/below_min 不重置也不计数：状态不变（调用方只在 hit 时 clear、只在 error 时 record）
+    val afterOne = CircuitBreakerState().recordFailure(t0)
+    eq("breaker: empty 不重置计数", 1, afterOne.count)
+    eq("breaker: empty 不算失败", false, afterOne.isDegraded(t0))
+
+    // 路由 reason → 事件映射（HH2）
+    check("breaker: reason=error 进 ROUTE_REASONS", "error" in CircuitBreakerState.ROUTE_REASONS)
+    check("breaker: reason=empty 不进", "empty" !in CircuitBreakerState.ROUTE_REASONS)
+    check("breaker: reason=below_min 不进", "below_min" !in CircuitBreakerState.ROUTE_REASONS)
+    check("breaker: route_error 进 CIRCUIT_EVENTS", "route_error" in CircuitBreakerState.CIRCUIT_EVENTS)
+    check("breaker: remediate_failed 不进", "remediate_failed" !in CircuitBreakerState.CIRCUIT_EVENTS)
 }
 
 /**
