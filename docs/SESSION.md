@@ -116,6 +116,16 @@ runCatching { current(butlerId).route(query, metas) }
 
 所以 App 层的正确做法是：**拿到 `RouteResult` 后判断 `reason == "error"` 再 `record("route_error")`**，而不是在调用点套 try/catch。这样框架保持 fail-open 不变，统计信号由返回值带出。
 
+**只看 `reason`，不看 `candidates`（FF1）**：`error` 与 `empty` 的 `candidates` **都为空**，无法用「候选列表是否为空」区分"路由炸了"和"没有可用候选"。判定唯一依据是字符串：
+
+| `reason` | `candidates` | 含义 | 进熔断？ |
+|---|---|---|---|
+| `error` | 空 | 路由抛异常被框架吞掉 | ✅ `record("route_error")` |
+| `empty` | 空 | 无可用模块（未启用/被过滤光） | ❌ 正常情况，不记 |
+| `below_min` / `intent_filtered` / … | 可空可非空 | 有候选但没过线 | ❌ |
+
+断言：**空候选且 `reason != "error"` 不算失败**。实现时若发现"用 `candidates.isEmpty()` 判失败"，那就是把 `empty` 误当 `error`，改回读 `reason`。
+
 即：熔断器整体活在 App 层，框架只读布尔 + 用 `reason` 字符串把失败带出来。
 
 **为何统计 `route_error` / `index_failed`，而不统计补救失败（CC3 判据）**：
