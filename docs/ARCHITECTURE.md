@@ -56,10 +56,19 @@ CI 三条断言，任一非空即失败：
 | TurnMessage | entity/ | role, text, images, attachmentTexts |
 | TurnParams | entity/ | 模型 id, 思考档位, 温度, topP, maxTokens |
 | ChatRequest | entity/ | system, messages, flags（中性，无 DTO） |
-| Notice | entity/ | 枚举：附件跳过原因 / 无可发送消息 |
+| Notice | entity/ | 枚举：输入侧（附件跳过原因 / 无可发送消息）、输出侧（格式未满足 / 补救失败 / 回落原文 / 降级） |
 
 Notice 是内层唯一允许产出的"用户可见文字"，
 字符串由外层用 Res.get 格式化。
+
+**Notice 按归属分两侧，各最多一条**（`OUTPUT.md` §4.2）：
+
+| 归属 | 成员 | 挂在哪 |
+|---|---|---|
+| 输入侧 | `AttachmentsSkipped`、`NoSendableMessages` | 用户消息旁 |
+| 输出侧 | `FormatNotMet`、`RemediationFailed`、`OutputFallback`、`OutputDegraded` | 助手消息旁 |
+
+不分侧就会丢信息：「附件有 2 个没发出去」与「格式未完全满足」同时成立时，合并成一条必然少说一句。
 
 ### 3.4 现存缺口
 
@@ -95,6 +104,15 @@ UiMessage / OutMessageDto / MessageEntity 三份表示之间零映射器，
 任一层异常 → 静默降级到下一层，绝不影响 L0。
 前缀（[[!）是强制指令，命中即跳过管家。
 
+**"静默降级"只针对单轮**，跨轮不可靠不静默：
+
+| 范围 | 行为 | 依据 |
+|---|---|---|
+| 单轮（本轮某层挂了） | 静默降级，只记日志 | 本节 |
+| 跨轮（连续失败已熔断） | A 侧置 `HookSession.degraded=true`，B 侧输出一条 `OutputDegraded`（"当前采用更稳妥的处理方式"） | `ROUTING.md` §8.2、`OUTPUT.md` §4.2 |
+
+区别的理由：单轮降级用户感知不到、说了反成噪音；跨轮降级说明"这个 App 现在不太可靠"，用户有权知道。
+
 ## 6. 目录（尖叫的架构）
 
     framework/src/main/kotlin/mychat/framework/
@@ -105,6 +123,15 @@ UiMessage / OutMessageDto / MessageEntity 三份表示之间零映射器，
       core/ sandbox/ directive/ log/ debug/    已有基础
 
 ui/ data/ db/ net/ 只做映射，逻辑不许再增长。
+
+**目录里有两套"索引"，生命周期相反，不要合并**：
+
+| | 标签记忆 | 技能路由卡 |
+|---|---|---|
+| 位置 | `framework/memory/` + Room 三张表 | `framework/embedding/` + `route-card/<id>.json` |
+| 生长 | 每轮自动生长、会衰减归档 | 一次性生成、`source_hash` 变化才重建 |
+| 文档 | `MEMORY.md` / `MEMORY-PLAN.md` | `ROUTING.md` |
+| 共性 | 都产出"注入上下文"，都在框架层做，零 Android 依赖 | 同左 |
 
 ## 7. 验证分层
 
