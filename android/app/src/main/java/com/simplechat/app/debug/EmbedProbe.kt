@@ -1,5 +1,8 @@
-package com.simplechat.app.hook
+package com.simplechat.app.debug
 
+import com.simplechat.app.log.EmbedLog
+import com.simplechat.app.bridge.OnnxTextEmbedder
+import com.simplechat.app.bridge.AssetModuleTree
 import android.content.Context
 import android.util.Log
 import mychat.framework.embedding.Candidate

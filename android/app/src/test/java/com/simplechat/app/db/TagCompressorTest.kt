@@ -3,7 +3,7 @@ package com.simplechat.app.db
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.simplechat.app.hook.RoomCompressionSource
+import com.simplechat.app.memory.RoomCompressionSource
 import kotlinx.coroutines.test.runTest
 import mychat.framework.memory.compress.CompressResult
 import mychat.framework.memory.compress.CompressionWrite

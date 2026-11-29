@@ -3,7 +3,7 @@ package com.simplechat.app.db
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.simplechat.app.hook.ExpandResolver
+import com.simplechat.app.memory.ExpandResolver
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals

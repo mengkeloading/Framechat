@@ -1,4 +1,4 @@
-package com.simplechat.app.hook
+package com.simplechat.app.log
 
 import android.content.Context
 import mychat.framework.log.AppendLog

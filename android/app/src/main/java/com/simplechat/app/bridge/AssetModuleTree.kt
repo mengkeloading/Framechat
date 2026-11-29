@@ -1,4 +1,4 @@
-package com.simplechat.app.hook
+package com.simplechat.app.bridge
 
 import android.content.res.AssetManager
 import mychat.framework.hook.ModuleTree

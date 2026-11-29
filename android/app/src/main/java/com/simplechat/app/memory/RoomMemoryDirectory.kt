@@ -1,4 +1,4 @@
-package com.simplechat.app.hook
+package com.simplechat.app.memory
 
 import com.simplechat.app.db.TagDao
 import mychat.framework.memory.MemoryDirectory

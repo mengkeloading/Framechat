@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.simplechat.app.data.toUi
-import com.simplechat.app.hook.TagMemoryService
+import com.simplechat.app.memory.TagMemoryService
 import kotlinx.coroutines.test.runTest
 import mychat.framework.embedding.TextEmbedder
 import org.junit.After

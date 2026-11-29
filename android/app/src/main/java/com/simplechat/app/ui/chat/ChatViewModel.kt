@@ -121,11 +121,11 @@ class ChatViewModel(
     private val openCodeSessionId: String,
     private val hookRunner: HookRunner,
     private val hookRouter: HookRouter,
-    private val tagMemory: com.simplechat.app.hook.TagMemoryService? = null,
+    private val tagMemory: com.simplechat.app.memory.TagMemoryService? = null,
     private val consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
     private val memoryDump: (suspend () -> String)? = null,
     private val memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,
-    private val expandResolver: com.simplechat.app.hook.ExpandResolver? = null,
+    private val expandResolver: com.simplechat.app.memory.ExpandResolver? = null,
     private val userProfile: (suspend () -> mychat.framework.profile.UserProfile)? = null,
     private val saveUserProfile: (suspend (mychat.framework.profile.UserProfile) -> Unit)? = null,
     private val personaEnabled: (suspend () -> Boolean)? = null,
@@ -137,7 +137,7 @@ class ChatViewModel(
 
     init {
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "vm:init memoryDump=" + (memoryDump != null) +
                     " consolidator=" + (consolidator != null)
             )
@@ -827,7 +827,7 @@ class ChatViewModel(
         viewModelScope.launch {
             runCatching { settingsStore.setButlerId(id) }
             if (BuildConfig.DEBUG) {
-                com.simplechat.app.hook.UsageLog.record("butler:set id=" + id)
+                com.simplechat.app.log.UsageLog.record("butler:set id=" + id)
             }
         }
     }
@@ -986,7 +986,7 @@ class ChatViewModel(
                 mychat.framework.hook.TokenBudget.MAX_INPUT_TOKENS + "），已保留输入内容"
             if (BuildConfig.DEBUG) {
                 android.util.Log.w("MyChat/Token", "token_warn:est=" + estTokens)
-                com.simplechat.app.hook.UsageLog.record("token_warn:est=" + estTokens)
+                com.simplechat.app.log.UsageLog.record("token_warn:est=" + estTokens)
             }
             return
         }
@@ -1010,10 +1010,10 @@ class ChatViewModel(
                 pendingHookAText = null
                 pendingSelected = emptySet()
                 var localReply: String? = null
-                var memoryTurn: com.simplechat.app.hook.TagMemoryService.Turn? = null
+                var memoryTurn: com.simplechat.app.memory.TagMemoryService.Turn? = null
                 if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
                     // 记忆目前挂在 A 钩子的注入块上，没有模块就没有注入机会
-                    com.simplechat.app.hook.UsageLog.record("mem:off reason=no_modules")
+                    com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
                 }
                 if (stored.enabledModules.isNotEmpty()) {
                     val hookSession = HookSession(
@@ -1032,10 +1032,10 @@ class ChatViewModel(
                         val turnStamp = java.text.SimpleDateFormat(
                             "yyyy-MM-dd HH:mm:ss", java.util.Locale.US
                         ).format(java.util.Date())
-                        com.simplechat.app.hook.UsageLog.banner("轮次开始 " + turnStamp)
+                        com.simplechat.app.log.UsageLog.banner("轮次开始 " + turnStamp)
                         val inputLine = "routeInput=\"" + text + "\" len=" + text.length
                         android.util.Log.d("MyChat/Sel", inputLine)
-                        com.simplechat.app.hook.UsageLog.record(inputLine)
+                        com.simplechat.app.log.UsageLog.record(inputLine)
                     }
                     val prepared = hookRouter.prepare(stored.enabledModules, text, stored.butlerId)
                     val selected = prepared.selected
@@ -1045,14 +1045,14 @@ class ChatViewModel(
                             " route=" + prepared.routeModules +
                             " reason=" + prepared.reason + " selected=" + selected
                         android.util.Log.d("MyChat/Sel", selLine)
-                        com.simplechat.app.hook.UsageLog.record(selLine)
+                        com.simplechat.app.log.UsageLog.record(selLine)
                         if (prepared.routeScore.isNotEmpty()) {
-                            com.simplechat.app.hook.UsageLog.record(prepared.routeScore)
+                            com.simplechat.app.log.UsageLog.record(prepared.routeScore)
                         }
                         val intentLine = "intent=" + (prepared.intent ?: "none") +
                             " route=" + (if (prepared.skipRoute) "跳过" else "命中")
                         android.util.Log.d("MyChat/Sel", intentLine)
-                        com.simplechat.app.hook.UsageLog.record(intentLine)
+                        com.simplechat.app.log.UsageLog.record(intentLine)
                     }
                     // 模块优先：命中模块就不翻译，让模块规范说了算
                     val translateCtx = mychat.framework.butler.TranslateContext(
@@ -1089,9 +1089,9 @@ class ChatViewModel(
                             "translate:skip reason=no_constraints route=[]"
                         }
                         android.util.Log.d("MyChat/Butler", line)
-                        com.simplechat.app.hook.UsageLog.record(line)
+                        com.simplechat.app.log.UsageLog.record(line)
                         translated?.let {
-                            com.simplechat.app.hook.UsageLog.record(
+                            com.simplechat.app.log.UsageLog.record(
                                 "translate:out " + it.take(200)
                             )
                         }
@@ -1126,7 +1126,7 @@ class ChatViewModel(
                         directoryBlock, recallBlock, expandBlock,
                     )
                     if (BuildConfig.DEBUG && (directoryBlock != null || recallBlock != null)) {
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record(
                             "memory:inject dir=" + (directoryBlock != null) +
                                 " recall=" + (recallBlock != null) +
                                 " len=" + (memoryBlock?.length ?: 0)
@@ -1149,10 +1149,10 @@ class ChatViewModel(
                             pendingHookAText = hookA.text.takeIf { it != text }
                             pendingHookExtra = hookA.extra.takeIf { it.isNotBlank() }
                             if (BuildConfig.DEBUG) {
-                                com.simplechat.app.hook.UsageLog.record(
+                                com.simplechat.app.log.UsageLog.record(
                                     "inject:len=" + hookA.extra.length
                                 )
-                                com.simplechat.app.hook.UsageLog.record(hookA.extra.take(600))
+                                com.simplechat.app.log.UsageLog.record(hookA.extra.take(600))
                             }
                         }
                         is HookAResult.Pass -> pendingHookAText = hookA.text.takeIf { it != text }
@@ -1289,7 +1289,7 @@ class ChatViewModel(
         val path = repository.loadActivePath(conversationId)
         if (conversationId != currentConversationId || generation != switchGeneration) return
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "reload:trigger size=" + messages.size +
                     " keptTagIds=" + messages.count { it.tagId != null } +
                     " fromDbTagIds=" + path.count { it.tagId != null }
@@ -1898,7 +1898,7 @@ class ChatViewModel(
         val read = userProfile
         val write = saveUserProfile
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "profile:cmd args=" + args.size +
                     " profileNull=" + (read == null) +
                     " convNull=" + (currentConversationId == null)
@@ -1925,7 +1925,7 @@ class ChatViewModel(
                 runCatching { write?.invoke(next) }
                 currentProfile = next
                 if (BuildConfig.DEBUG) {
-                    com.simplechat.app.hook.UsageLog.record(
+                    com.simplechat.app.log.UsageLog.record(
                         "profile:update style=" + next.style + " avoid=" + next.avoid.size +
                             (if (unknown.isEmpty()) "" else " unknown=" + unknown.joinToString(","))
                     )
@@ -1960,7 +1960,7 @@ class ChatViewModel(
                 val variant = com.simplechat.app.ui.nav.IconVariant.of(requested)
                 runCatching { write?.invoke(variant.id) }
                 if (BuildConfig.DEBUG) {
-                    com.simplechat.app.hook.UsageLog.record("icon:update id=" + variant.id)
+                    com.simplechat.app.log.UsageLog.record("icon:update id=" + variant.id)
                 }
                 "图标已切换：" + variant.label + "（" + variant.id + "）"
             }
@@ -1977,7 +1977,7 @@ class ChatViewModel(
             return
         }
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "persona:cmd set=" + (request.set?.toString() ?: "query") +
                     " convNull=" + (currentConversationId == null)
             )
@@ -2017,7 +2017,7 @@ class ChatViewModel(
         reloadPath(conversationId)
         val shown = messages.any { it.id == replyId }
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "cmd:reply id=" + replyId.take(8) + " shown=" + shown +
                     " size=" + messages.size
             )
@@ -2117,7 +2117,7 @@ class ChatViewModel(
     private fun penalizeIfNegative(userText: String, currentUserId: String) {
         if (BuildConfig.DEBUG) {
             val lastAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "neg:input size=" + messages.size +
                     " lastAsst=" + (lastAssistant?.let { it.id + ":" + it.tagId } ?: "null") +
                     " lastWithTag=" + (messages.lastOrNull { it.tagId != null }
@@ -2132,7 +2132,7 @@ class ChatViewModel(
             currentUserId = currentUserId,
         )
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "neg:check text=\"" + userText.take(10) + "\" matched=" +
                     mychat.framework.memory.MemoryFeedback.isNegative(userText) +
                     " prevTag=" + (prevTagId?.take(8) ?: "null")
@@ -2449,7 +2449,7 @@ class ChatViewModel(
         replyId: String,
         prefix: UiMessage? = null,
         omitAttachmentsAndTools: Boolean = false,
-        memoryTurn: com.simplechat.app.hook.TagMemoryService.Turn? = null,
+        memoryTurn: com.simplechat.app.memory.TagMemoryService.Turn? = null,
         userMessageId: String? = null,
     ) {
         if (conversationId != currentConversationId) return
@@ -2461,7 +2461,7 @@ class ChatViewModel(
                 " msgs=" + messages.size +
                 " firstRole=" + (messages.firstOrNull()?.role?.name ?: "none")
             android.util.Log.d("MyChat/Ctx", line)
-            com.simplechat.app.hook.UsageLog.record(line)
+            com.simplechat.app.log.UsageLog.record(line)
         }
         /*
          * ★ **发请求之前先验 Key 的字符集。**
@@ -3227,8 +3227,8 @@ class ChatViewModel(
                 val structure = target?.second
                 if (missingId != null && structure != null) {
                     if (BuildConfig.DEBUG) {
-                        com.simplechat.app.hook.UsageLog.record("remediate:start " + missingId)
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record("remediate:start " + missingId)
+                        com.simplechat.app.log.UsageLog.record(
                             "remedy:before id=" + replyId + " module=" + missingId +
                                 " len=" + finalText.length
                         )
@@ -3260,10 +3260,10 @@ class ChatViewModel(
                         check
                     )
                     if (BuildConfig.DEBUG) {
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record(
                             "remediate:done " + missingId + " " + remedy.status
                         )
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record(
                             "remediate:cost +" + remedy.calls + " call"
                         )
                     }
@@ -3271,10 +3271,10 @@ class ChatViewModel(
                         finalAnswer = remedy.text
                         remediedAnswer = remedy.text
                         if (BuildConfig.DEBUG) {
-                            com.simplechat.app.hook.UsageLog.record(
+                            com.simplechat.app.log.UsageLog.record(
                                 "remediate:applied " + missingId + " len=" + remedy.text.length
                             )
-                            com.simplechat.app.hook.UsageLog.record(
+                            com.simplechat.app.log.UsageLog.record(
                                 "remedy:after  id=" + replyId + " len=" + remedy.text.length
                             )
                         }
@@ -3299,7 +3299,7 @@ class ChatViewModel(
                 }
                 runCatching {
                     withContext(Dispatchers.IO) {
-                        com.simplechat.app.hook.UsageLog.record(line)
+                        com.simplechat.app.log.UsageLog.record(line)
                     }
                 }
             }
@@ -3328,7 +3328,7 @@ class ChatViewModel(
             if (remediedAnswer != null) timeline = rewriteTimelineAnswer(timeline, remediedAnswer)
 
             if (BuildConfig.DEBUG) {
-                com.simplechat.app.hook.UsageLog.record(
+                com.simplechat.app.log.UsageLog.record(
                     "patch:before id=" + replyId + " len=" +
                         (messages.firstOrNull { it.id == replyId }?.content?.length ?: -1)
                 )
@@ -3350,7 +3350,7 @@ class ChatViewModel(
             }
 
             if (BuildConfig.DEBUG) {
-                com.simplechat.app.hook.UsageLog.record(
+                com.simplechat.app.log.UsageLog.record(
                     "patch:after  id=" + replyId + " len=" +
                         (messages.firstOrNull { it.id == replyId }?.content?.length ?: -1)
                 )
@@ -3407,7 +3407,7 @@ class ChatViewModel(
                 }
                 if (BuildConfig.DEBUG) {
                     listOfNotNull(replyId, userMessageId).forEach { id ->
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record(
                             "tag:sync id=" + id +
                                 " inList=" + messages.any { it.id == id } +
                                 " tagId=" + messages.firstOrNull { it.id == id }?.tagId
@@ -3417,7 +3417,7 @@ class ChatViewModel(
             }
 
             if (BuildConfig.DEBUG) {
-                com.simplechat.app.hook.UsageLog.banner("轮次结束")
+                com.simplechat.app.log.UsageLog.banner("轮次结束")
             }
 
             /*
@@ -3761,7 +3761,7 @@ class ChatViewModel(
             val caller = Throwable().stackTrace
                 .firstOrNull { it.className.endsWith("ChatViewModel") && it.methodName != "patch" }
                 ?.methodName ?: "?"
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "patch:reason " + caller + " id=" + id +
                     " " + before.content.length + "→" + after.content.length
             )
@@ -4061,11 +4061,11 @@ class ChatViewModel(
             openCodeSessionId: String,
             hookRunner: HookRunner,
             hookRouter: HookRouter,
-            tagMemory: com.simplechat.app.hook.TagMemoryService? = null,
+            tagMemory: com.simplechat.app.memory.TagMemoryService? = null,
             consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
             memoryDump: (suspend () -> String)? = null,
             memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,
-            expandResolver: com.simplechat.app.hook.ExpandResolver? = null,
+            expandResolver: com.simplechat.app.memory.ExpandResolver? = null,
             userProfile: (suspend () -> mychat.framework.profile.UserProfile)? = null,
             saveUserProfile: (suspend (mychat.framework.profile.UserProfile) -> Unit)? = null,
             personaEnabled: (suspend () -> Boolean)? = null,

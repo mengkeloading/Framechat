@@ -1,4 +1,4 @@
-package com.simplechat.app.hook
+package com.simplechat.app.bridge
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment

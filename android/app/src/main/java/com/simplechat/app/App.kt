@@ -8,9 +8,9 @@ import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.SettingsStore
-import com.simplechat.app.hook.AssetModuleTree
+import com.simplechat.app.bridge.AssetModuleTree
 import com.simplechat.app.hook.HookRouter
-import com.simplechat.app.hook.OnnxTextEmbedder
+import com.simplechat.app.bridge.OnnxTextEmbedder
 import mychat.framework.sandbox.NoopExecutor
 import mychat.framework.sandbox.PythonExecutor
 import mychat.framework.butler.ButlerManager
@@ -57,7 +57,7 @@ class App : Application() {
         com.simplechat.app.data.CrashDiagnostics.install(this)
         Res.init(this)
         container = AppContainer(this)
-        com.simplechat.app.hook.UsageLog.install(this)
+        com.simplechat.app.log.UsageLog.install(this)
 
         /*
          * 模块表要在主线程扫一次（19 个目录 / 51 个文件，毫秒级）。
@@ -73,18 +73,18 @@ class App : Application() {
 
             val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
                 .format(java.util.Date())
-            com.simplechat.app.hook.UsageLog.banner("App 启动 " + stamp)
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.banner("App 启动 " + stamp)
+            com.simplechat.app.log.UsageLog.record(
                 "version=" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
             )
-            com.simplechat.app.hook.UsageLog.record(
+            com.simplechat.app.log.UsageLog.record(
                 "modules=" + modules.registry.all().size +
                     " problems=" + modules.problems.size
             )
             CoroutineScope(Dispatchers.IO).launch {
                 runCatching {
                     val stored = container.settingsStore.flow.first()
-                    com.simplechat.app.hook.UsageLog.record(
+                    com.simplechat.app.log.UsageLog.record(
                         "model=" + stored.modelId + " butler=" + stored.butlerId +
                             " memory=" + stored.memoryEnabled
                     )
@@ -95,14 +95,14 @@ class App : Application() {
             modules.registry.all()
                 .filter { it.manifest.formatMarks.isNotEmpty() }
                 .forEach {
-                    com.simplechat.app.hook.UsageLog.record(
+                    com.simplechat.app.log.UsageLog.record(
                         "marks=" + it.id + ":" + it.manifest.formatMarks.joinToString("|")
                     )
                 }
 
             // 扫描问题（含重复前缀）逐条写日志
-            modules.problems.forEach { com.simplechat.app.hook.UsageLog.record("problem=" + it) }
-            modules.infos.forEach { com.simplechat.app.hook.UsageLog.record("info=" + it) }
+            modules.problems.forEach { com.simplechat.app.log.UsageLog.record("problem=" + it) }
+            modules.infos.forEach { com.simplechat.app.log.UsageLog.record("info=" + it) }
 
             // 标签强度一览（DEBUG）：衰减是否在跑，看这几行就够
             CoroutineScope(Dispatchers.IO).launch {
@@ -110,7 +110,7 @@ class App : Application() {
                 runCatching { container.tagMemory.logTopTags() }
                 runCatching { container.consolidator.maybeRun() }
                     .onFailure {
-                        com.simplechat.app.hook.UsageLog.record(
+                        com.simplechat.app.log.UsageLog.record(
                             "consolidate:error " + it.javaClass.simpleName
                         )
                     }
@@ -122,7 +122,7 @@ class App : Application() {
                     val lines = mychat.framework.hook.DescriptionCollision.check(
                         modules.registry.all()
                     ) { a, b -> container.butlerManager.current("semantic").similarity(a, b) }
-                    lines.forEach { com.simplechat.app.hook.UsageLog.record("problem=" + it) }
+                    lines.forEach { com.simplechat.app.log.UsageLog.record("problem=" + it) }
                 }
             }
 
@@ -145,12 +145,12 @@ class App : Application() {
 
             // 向量模型探针：不参与业务，结果写 Download/mychat-embed.log
             CoroutineScope(Dispatchers.IO).launch {
-                runCatching { com.simplechat.app.hook.EmbedProbe.run(this@App) }
+                runCatching { com.simplechat.app.debug.EmbedProbe.run(this@App) }
                     .onFailure { android.util.Log.w("MyChat/Embed", "probe failed", it) }
             }
         }
         if (BuildConfig.DEBUG) {
-            com.simplechat.app.hook.UsageLog.banner("启动完成")
+            com.simplechat.app.log.UsageLog.banner("启动完成")
         }
         // 「后台继续生成」的前台服务需要 application context（见 BackgroundGeneration）
         com.simplechat.app.data.BackgroundGeneration.install(this)
@@ -192,8 +192,8 @@ class AppContainer(private val app: Application) {
      */
     val compressor: mychat.framework.memory.compress.Compressor by lazy {
         mychat.framework.memory.compress.DefaultCompressor(
-            source = com.simplechat.app.hook.RoomCompressionSource(database),
-            summarizer = com.simplechat.app.hook.ChatApiSummarizer(stream = { prompt ->
+            source = com.simplechat.app.memory.RoomCompressionSource(database),
+            summarizer = com.simplechat.app.memory.ChatApiSummarizer(stream = { prompt ->
                 val stored = settingsStore.flow.first()
                 chatApi.streamChat(
                     baseUrl = stored.baseUrl,
@@ -209,23 +209,23 @@ class AppContainer(private val app: Application) {
                 )
             }),
             log = { line ->
-                if (BuildConfig.DEBUG) com.simplechat.app.hook.UsageLog.record(line)
+                if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line)
             },
         )
     }
 
     /** `[[!EXPAND:名字]]` 的落地：把标签展开成更细一层。 */
-    val expandResolver: com.simplechat.app.hook.ExpandResolver by lazy {
-        com.simplechat.app.hook.ExpandResolver(
+    val expandResolver: com.simplechat.app.memory.ExpandResolver by lazy {
+        com.simplechat.app.memory.ExpandResolver(
             tags = database.tagDao(),
             summaries = database.tagSummaryDao(),
-            log = { line -> if (BuildConfig.DEBUG) com.simplechat.app.hook.UsageLog.record(line) },
+            log = { line -> if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line) },
         )
     }
 
     /** 注入用的记忆目录。 */
     val memoryDirectory: mychat.framework.memory.MemoryDirectory by lazy {
-        com.simplechat.app.hook.RoomMemoryDirectory(database.tagDao())
+        com.simplechat.app.memory.RoomMemoryDirectory(database.tagDao())
     }
 
     /** `debug:memory` 用：把每个标签的当前状态渲染成一段文字。 */
@@ -247,11 +247,11 @@ class AppContainer(private val app: Application) {
     /** 12 小时一次的批量整理；不阻塞启动，失败只记日志。 */
     val consolidator: mychat.framework.memory.consolidate.Consolidator by lazy {
         mychat.framework.memory.consolidate.DefaultConsolidator(
-            source = com.simplechat.app.hook.RoomConsolidationSource(database.tagDao()),
+            source = com.simplechat.app.memory.RoomConsolidationSource(database.tagDao()),
             compressor = compressor,
-            settings = com.simplechat.app.hook.DataStoreConsolidateSettings(settingsStore),
+            settings = com.simplechat.app.memory.DataStoreConsolidateSettings(settingsStore),
             log = { line ->
-                if (BuildConfig.DEBUG) com.simplechat.app.hook.UsageLog.record(line)
+                if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line)
             },
         )
     }
@@ -275,13 +275,13 @@ class AppContainer(private val app: Application) {
             ),
             onFormatCheck = { result ->
                 if (BuildConfig.DEBUG) {
-                    com.simplechat.app.hook.UsageLog.record(
+                    com.simplechat.app.log.UsageLog.record(
                         "format_check=" + result.moduleId + ":" + result.logValue()
                     )
                 }
             },
             onDebug = { line ->
-                if (BuildConfig.DEBUG) com.simplechat.app.hook.UsageLog.record(line)
+                if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line)
             }
         )
     }
@@ -307,8 +307,8 @@ class AppContainer(private val app: Application) {
     val chatRepository: ChatRepository by lazy { ChatRepository(database, app) }
 
     /** 标签记忆：开关在调用点判断（SettingsStore.memoryEnabled）。 */
-    val tagMemory: com.simplechat.app.hook.TagMemoryService by lazy {
-        com.simplechat.app.hook.TagMemoryService(
+    val tagMemory: com.simplechat.app.memory.TagMemoryService by lazy {
+        com.simplechat.app.memory.TagMemoryService(
             embedder = embedder,
             tags = database.tagDao(),
             enabled = { true },

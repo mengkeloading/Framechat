@@ -1,5 +1,6 @@
-package com.simplechat.app.hook
+package com.simplechat.app.memory
 
+import com.simplechat.app.log.UsageLog
 import com.simplechat.app.db.TagDao
 import com.simplechat.app.db.TagEntity
 import mychat.framework.embedding.TextEmbedder
