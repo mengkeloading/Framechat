@@ -66,7 +66,7 @@
 
 | 文件 | 被哪几步改 | 冲突风险 |
 |---|---|---|
-| `framework/memory/TagMemory.kt` | §4（`formatBlock` 归档分支）、§7（`Tagger` 写 mentions）、§2（`TagDecision` 多标签） | **高**：三个不同函数，相隔最远两项之间还有 4 次提交 |
+| `framework/memory/TagMemory.kt` | §4（`formatBlock` 归档分支）、§5（`Recall` KDoc 里 `ASSIGN_MIN（0.55）` 注释，:175）、§7（`Tagger` 写 mentions）、§2（`TagDecision` 多标签） | **高**：四处改动，跨 5 个步骤 |
 | `framework/memory/LayeredRecall.kt` | §4（归档分支 + 日志） | 低 |
 | `android/.../memory/TagMemoryService.kt` | §2（多标签写入）、§3（分批惩罚） | 中 |
 | `db/TagDao.kt` | §2（新表查询）、§3（分批） | 中 |
@@ -74,6 +74,7 @@
 **规则**：
 
 1. 每步一次提交，提交信息前缀写步骤号（如 `mem(P0-2): 归档命中只给名字`），便于按号 revert。
+   §5 是纯注释改动，**必须单独提交**（`mem(P1-1): 修 ASSIGN_MIN 注释`），不要与函数改动混在同一 commit——否则 revert 会带走代码。
 2. 回滚用 `git revert <sha>`，**禁止** `git checkout <file>`——同一文件里有后续步骤的改动。
 3. 若必须回退早期步骤而保留后续：revert 后手工解决冲突，并以"后一步的逻辑"为准；解完必须**重跑该步断言**并在提交信息写明。
 4. `formatBlock`（§4）与 `TagDecision`（§2）虽同文件，但函数不同、无调用关系——这是可以接受的共处；若将来 `formatBlock` 需要读多标签，则 §4 必须排在 §2 之后重做。
@@ -174,7 +175,7 @@ INSERT OR IGNORE INTO message_tags(messageId, tagId, isPrimary)
 → log("recall:exact tag=… archived=1")
 ```
 
-**"仅名字"的形态写死**——**不新增字段、不改签名**，复用 `RecallHit.depth`（该字段已存在，取值含 `archived`）：
+**"仅名字"的形态写死**——**不改 `RecallHit` 的字段集、不改 `LayeredRecall.recall` 的参数列表**，复用 `RecallHit.depth`（已存在，取值含 `archived`）：
 
 ```
 RecallHit.text         = 标签名（不含摘要、不含原文）
@@ -196,17 +197,21 @@ RecallResult.reason    = EXACT（不新增 kind，避免下游 when 分支漏改
 
 ```
 RecallHit
-  → TagMemory.formatBlock(hit, related)        拼出【回忆】段
-  → HookRunner.withBlocks(...)                 拼进 system 段（含人格/画像/目录/类型/技能）
-  → RequestBuilder.build(...)                  成为 messages[0] 的 content
-  → net 请求体                                 发给模型
+  → TagMemory.formatBlock(hit, related)                 拼出【回忆】段（framework/memory/TagMemory.kt:271）
+  → HookRunner.withBlocks(...)                          拼进 system 段（framework/hook/HookRunner.kt:102，含人格/画像/目录/类型/技能）
+  → RequestBuilder.build(session, history, userInput,
+                         hookAExtra, pendingToolMessages,
+                         attachments)                   成为 messages[0] 的 content（framework/core/RequestBuilder.kt:36）
+  → net 请求体                                          发给模型
 ```
+
+三个文件与行号都经核对，不是猜的。
 
 **关键事实：注入文本用户看不到。** 它只进请求，不进气泡；用户能看到的只有模型回答。所以「（已归档）」是**给模型的信号**（告诉它这条记忆只剩名字、要不要追问由它决定），不是 UI 上的角标。
 
 原先写的"渲染层追加标记"是错的：没有渲染层，只有拼串。断言也因此改为**测注入文本**（`withBlocks` 的输出），而不是测 Compose。
 
-**测法写死（CC4）**：
+**测法写死（CC4）**：下列调用用的是**现有签名**（`text / query / tags / summaryOf / recentOf / log`，其余有默认值），只是用命名参数传，没有新增参数。
 
 ```kotlin
 val tag = tag(name = "Kotlin 协程", strength = 0.05f)
