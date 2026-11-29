@@ -80,6 +80,33 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
 2. **过程块不得被正文改写污染**。B 钩子只改 `ReplyBlock.Text`，不得动 `Thinking` / `ToolUse` 的原文。
 3. **`HIDE` 不能删过程块**。它只作用于正文；对过程块执行 `HIDE` 应记 `ignored`。
 
+### 2.2 增量契约（delta → 块）
+
+三条基本流，按 `index` 归属到具体块：
+
+| 块类型 | 增量事件 | 处理 | UI | 收尾条件 |
+|---|---|---|---|---|
+| `Text` | `text_delta` | 逐字追加到同 index 的块 | 打字机（增量渲染） | `block_stop` 或流结束 |
+| `Thinking` | `thinking_delta` | **单独累加**，不混入正文 | 折叠展示，默认收起 | `block_stop` |
+| `ToolUse` | `input_json_delta` | 按 `index` 拼 JSON 碎片 | 折叠行（一行摘要） | 收完再解析 |
+
+**三条扩展（现有 `StreamEvent` 已经定义，文档里不能只写三条）**：
+
+| 事件 | 处理 |
+|---|---|
+| `SignatureDelta(index, signature)` | 原文保存，续写时原样回传；**不得拼进正文或思考文本** |
+| `CitationDelta(index, citation)` | 挂到当前 `Text` 块；挂过引用后后续正文**另起新块**（已有规则） |
+| `BlockStart` / `BlockStop` | 下一条 `Stop` 不得再写入该 index；跨块 `index` 不得合并 |
+| `Stopped(reason)` | `stop_reason` / usage 只进报告，不进正文 |
+
+**五条硬规则**：
+
+1. **一切按 `index` 归属**。OpenAI 通道是扁平 delta（`ToolCallDelta.index`），Anthropic 通道是块式（`BlockStart/TextDelta/BlockStop`）；两套解析器各自拼，**不得用「当前块」这种隐式状态**——并发工具调用就是靠这个错。
+2. **JSON 碎片不解析**。`input_json_delta` 拼出的是非法 JSON 片段，必须在 `block_stop` 后整体解析；空 args 归一为 `{}`（现有 `ReplyCollector.toolCalls()` 已如此）。
+3. **思考与正文永不混**。`thinking_delta` 只能进 `Thinking` 块；`reasoning_content` 永不回传上游（硬约束 2）。
+4. **B 钩子不作用于增量**。B 在流结束后对组装结果执行一次；**流式过程中不存在「部分改写」**。
+5. **改写导致正文跳变（已知 UX 代价）**：用户已经看到流式正文，B 改写后要整体替换，视觉上会“跳”。可选缓解：改写发生后给一条 `Notice`（「已整理格式」）并在折叠区保留原文。**不做**：流式期间不显示文本（首字延迟不可接受）。
+
 ---
 
 ## 3. 固定管线（顺序不可换）
@@ -276,6 +303,11 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 | B13 | 空正文的 assistant 消息不进入下一轮 history | 框架 |
 | B14 | 指令处理不经过 B 钩子（模块看不到 `USED` / `HIDE` 的 meta） | 框架 |
 | B15 | B 钩子改写只作用于 `Text` 块，`Thinking` / `ToolUse` 原文不变 | 框架 |
+| B16 | 两个并发工具调用（不同 index）不会互相拼接，且各自 args 完整 | 框架 |
+| B17 | 空 `args` 归一为 `{}`；模型名缺失的调用被丢弃 | 框架 |
+| B18 | `thinking_delta` 不进正文；`reasoning` 永不出现在上行请求里 | 框架 |
+| B19 | `SignatureDelta` 原文保留，且不污染任何文本块 | 框架 |
+| B20 | 改写后展示文本必须整体替换（不得与已流式渲染的内容拼接） | VM 逻辑（可纯逻辑测） |
 
 ---
 
@@ -288,6 +320,7 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 5. **`OutputReport` 是否落库**：当前决定不落。若用户反馈"重启后看不到解释"，再考虑存 JSON 到消息表（需要迁移）。
 6. **`USED` 声明彻底删除还是保留记录**：现在保留 meta 但忽略。建议保留——它是免费的诊断信号，只是不能用于判断。
 7. **空正文的落库形态**：`content = ""` + 过程块还在，是否需要给消息打 `protocol_only` 标记，以免重启后渲染成空白气泡（当前靠过程块判断，不额外存字段）。
+8. **改写引起的正文跳变**：接受一次性替换，还是加 `Notice` + 折叠原文？当前倾向接受（跳变发生在流结束后，频率低），但需真机看一次实际观感。
 
 ---
 
