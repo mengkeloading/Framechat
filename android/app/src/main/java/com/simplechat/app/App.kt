@@ -289,6 +289,10 @@ class AppContainer(private val app: Application) {
     /** 向量模型：懒加载，首次路由时才把 23MB 模型读进内存。 */
     val embedder by lazy { OnnxTextEmbedder(app.assets) }
 
+    /** SESSION 接缝：会话内 turnId 序列（内存）+ A 侧熔断器（DataStore 持久化）。 */
+    val sessionState by lazy { com.simplechat.app.data.session.SessionState() }
+    val circuitBreaker by lazy { com.simplechat.app.data.session.CircuitBreaker(app) }
+
     /** 管家工厂：semantic 共享 embedder，切来切去不会重载模型。 */
     val butlerManager by lazy {
         ButlerManager(

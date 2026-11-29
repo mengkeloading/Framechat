@@ -132,6 +132,8 @@ class ChatViewModel(
     private val savePersonaEnabled: (suspend (Boolean) -> Unit)? = null,
     private val readIconVariant: (suspend () -> String)? = null,
     private val saveIconVariant: (suspend (String) -> Unit)? = null,
+    private val sessionState: com.simplechat.app.data.session.SessionState? = null,
+    private val circuitBreaker: com.simplechat.app.data.session.CircuitBreaker? = null,
     private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
 
@@ -151,6 +153,11 @@ class ChatViewModel(
 
     val messages = mutableStateListOf<UiMessage>()
     internal val imageDrafts = mutableMapOf<String, String>()
+
+    // SESSION 接缝：本轮的 turnId / degraded，A 侧（site1）生成，B 侧（site2）复用。
+    // 未注入 sessionState/circuitBreaker 时为 null/false，行为不变。
+    private var currentTurnId: String? = null
+    private var currentDegraded = false
 
     private var loadingLabel by mutableStateOf<Pair<String, String>?>(null)
 
@@ -1016,12 +1023,16 @@ class ChatViewModel(
                     com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
                 }
                 if (stored.enabledModules.isNotEmpty()) {
+                    currentTurnId = sessionState?.nextTurnId(conversationId)
+                    currentDegraded = circuitBreaker?.isDegraded(conversationId) ?: false
                     val hookSession = HookSession(
                         id = conversationId,
                         title = currentConversationTitle.orEmpty(),
                         model = model,
                         systemPrompt = settings.systemPrompt.takeIf { it.isNotBlank() },
                         activeHardModules = stored.enabledModules.toList(),
+                        turnId = currentTurnId,
+                        degraded = currentDegraded,
                     )
                     // 本轮用户消息还没落库，这里读到的就是 demo 里的 historyBase
                     val historyBase = repository.loadActivePath(conversationId).map {
@@ -1038,6 +1049,9 @@ class ChatViewModel(
                         com.simplechat.app.log.UsageLog.record(inputLine)
                     }
                     val prepared = hookRouter.prepare(stored.enabledModules, text, stored.butlerId)
+                    if (prepared.reason in com.simplechat.app.data.session.CircuitBreaker.ROUTE_REASONS) {
+                        circuitBreaker?.record(conversationId, "route_error")
+                    }
                     val selected = prepared.selected
                     pendingSelected = selected
                     if (BuildConfig.DEBUG) {
@@ -3180,6 +3194,8 @@ class ChatViewModel(
                     model = options.model.id,
                     systemPrompt = settings.systemPrompt.takeIf { it.isNotBlank() },
                     activeHardModules = stored.enabledModules.toList(),
+                    turnId = currentTurnId,
+                    degraded = currentDegraded,
                 )
                 // 注意：钩子 A 的 ctx.messages 来自 loadActivePath(DB)，
                 // 这里是内存 UI 消息，两者在未落库时可能不一致。
@@ -4072,6 +4088,8 @@ class ChatViewModel(
             savePersonaEnabled: (suspend (Boolean) -> Unit)? = null,
             readIconVariant: (suspend () -> String)? = null,
             saveIconVariant: (suspend (String) -> Unit)? = null,
+            sessionState: com.simplechat.app.data.session.SessionState? = null,
+            circuitBreaker: com.simplechat.app.data.session.CircuitBreaker? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val state = createSavedStateHandle()
@@ -4080,7 +4098,7 @@ class ChatViewModel(
                     hookRunner, hookRouter, tagMemory, consolidator, memoryDump,
                     memoryDirectory, expandResolver, userProfile, saveUserProfile,
                     personaEnabled, savePersonaEnabled,
-                    readIconVariant, saveIconVariant, state
+                    readIconVariant, saveIconVariant, sessionState, circuitBreaker, state
                 ).also { viewModel ->
                     state.get<String>(ActiveConversationStateKey)?.let { viewModel.openConversation(it) }
                 }

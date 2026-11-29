@@ -167,6 +167,8 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
             savePersonaEnabled = { container.settingsStore.setPersonaEnabled(it) },
             readIconVariant = { container.settingsStore.iconVariant() },
             saveIconVariant = { container.settingsStore.setIconVariant(it) },
+            sessionState = container.sessionState,
+            circuitBreaker = container.circuitBreaker,
         ),
     )
     val historyViewModel: HistoryViewModel = history ?: viewModel(
