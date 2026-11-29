@@ -13,6 +13,8 @@
 四条不变量（任何一步都不许破）：
 
 1. **正文不会变空**：允许空正文的唯一条件是 `protocol_only`，且必须有过程块或 report。
+   - **边界情况（X5）**：**流式中断/出错不算违反本不变量**。此时正文 = 已收到的部分（允许为空），消息状态为 `ERROR`/`STOPPED`，必须有 `Notice` 或错误条；**不得**因此写成 `protocol_only`（那是「指令消费完」的意思，不是「流断了」）。
+   - 也就是说：`protocol_only` 只描述一种原因，不能当垃圾桶。
 2. **过程块只折叠不删除**：原文长度 = 收到长度。
 3. **B 不碰增量**：改写只在流结束后对组装结果做一次。
 4. **工具轮次不改写**：跳过 ②④⑤，但仍做 ③⑥⑦（剥标记、生成报告、落库）。
@@ -66,9 +68,9 @@
 | `framework/hook/OutputReport.kt`（新增） | 值对象，字段见 `OUTPUT.md` §4.3 |
 | `framework/hook/HookRunner.kt` | 新增 `outputTurn(...)`：内部依次做 ②③④⑤⑥，返回 `(HookBResult, OutputReport)` |
 | `framework/hook/ModuleDispatcher.kt` | 把 `checkFormats` / `judgeOutput` 的返回值暴露出来（现在是 `onFormatCheck` 回调 + 日志） |
-| `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`；**`toJson()` 不输出该字段**（这是 OpenAI 通道用的序列化）。只在 Anthropic 通道的 `tool_result` 块里输出 `is_error` |
+| `framework/hook/Session.kt` | `Message` 加 `isError: Boolean = false`（**只做状态位**）；`toJson()`（OpenAI 形状）**永不输出该字段**。Anthropic 的 `is_error` 由 `tool_result` 组装点输出——该组装点**当前不存在**（见下一行） |
 | `framework/core/ChatEngine.kt` | 工具轮：解析失败的调用返回 `{"INVALID_JSON": raw}` + `isError=true`，不抛、不丢；记 `output:tool_error` |
-| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | `tool_result` 块根据 `Message.isError` 输出 `is_error: true` |
+| `ChatViewModel.kt` 的 Anthropic 组装（`buildAnthropicRequestNow`） | **待接入点，当前不存在**：Anthropic 通道目前不执行也不存客户端 `tool_use`（见 `AnthropicStreamParser.kt:157`），所以没有 `tool_result` 可组。接入客户端工具时，在此处按 `Message.isError` 输出 `is_error: true` |
 | `ChatViewModel.kt`（B 段，约 3186–3213） | 改为调 `hookRunner.outputTurn(...)`，拿报告；补救调用暂留 VM |
 
 **注意**：B0 只搬结构，不改展示分支。`FormatRemediation` 仍在 VM 里调（⑤ 的搬迁放 B7 之外单独评估）。但 **非法工具 JSON 的失败回传属于 B0**：它不需要新架构，只是现在出错会被 `ErrorMapper` 映射成一段错误字符串，模型分不清是「参数解析失败」还是「工具自己拒绝」。
@@ -222,7 +224,7 @@ ALTER TABLE messages ADD COLUMN contentKind TEXT NOT NULL DEFAULT 'text'
 | B13（空正文不进 history） | VM 逻辑 | B5 |
 | B14（指令不经 B） | 框架 | B0 |
 | B16–B19（增量契约） | 框架 | 已有实现，补断言 |
-| B16b、B17（非法工具 JSON 回传） | 框架 | B0 |
+| B16b（新增）、B17（**修改**：原有“空 args → {}”保留，新增“非法 args 不归零”） | 框架 | B0 |
 | B20（改写整体替换） | VM 逻辑 | B0 |
 | B23（两行分列） | VM 逻辑 | B6 |
 | B25（迁移） | Room | B5 |

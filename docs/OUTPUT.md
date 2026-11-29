@@ -121,9 +121,21 @@ ToolUse(kind = "tool" | "file_op" | "export", ...)
   → 记 output:tool_error name=<name> raw_len=<n>
 ```
 
-**通道差异**：Anthropic 用 `tool_result.is_error`；OpenAI 兼容通道没有这个字段，靠 `content` 里的 `INVALID_JSON` 结构保真，**不额外发未知字段**（自建网关遇到未知字段是 400 而不是忽略）。
+**职责边界（X2 / X4）**——三处分工，不得混写：
 
-**现状缺口**：`framework/hook/Session.kt` 的 `Message` 只有 `role / content / toolCallId / toolCalls`，没有 `isError`；Anthropic 通道因此无法把错误标记传上去。需加 `isError: Boolean = false`，序列化时仅在 true 输出。
+| 角色 | 位置 | 做什么 | 不做什么 |
+|---|---|---|---|
+| 产出 | `framework/core/ChatEngine.kt` 工具轮 | 解析失败时置 `isError = true`，并回传 `INVALID_JSON` | 不拼通道字段 |
+| 承载 | `framework/hook/Session.kt` 的 `Message.isError` | 只是状态位 | 不负责序列化 |
+| 序列化 | OpenAI：`Message.toJson()`；Anthropic：`tool_result` 组装处 | OpenAI **绝不输出** `is_error`；Anthropic 输出 `is_error: true` | 不在两处重复判断 |
+
+**当前现实（必须写清）**：Anthropic 通道**目前不执行也不存客户端 `tool_use`**（见 `AnthropicStreamParser.kt:157`），所以根本不存在 `tool_result` 组装点。这意味着：
+
+1. `is_error` 现在只有「状态位 + `INVALID_JSON` 文本」两条路径生效；
+2. 等将来接入客户端工具时，才在组装点输出 `is_error`；
+3. 因此断言只能测**状态位与 content 结构**，不能声称「Anthropic 序列化已测」。
+
+**现状缺口**：`Message` 目前只有 `role / content / toolCallId / toolCalls`，没有 `isError`。需加 `isError: Boolean = false`，且 `toJson()` 永不输出它。
 
 ---
 
@@ -384,16 +396,18 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<heuristic|none>
 
 ## 12. 实施顺序
 
-| 步 | 内容 | 前置 | 验收 |
-|---|---|---|---|
-| B0 | `OutputReport` 值对象 + 管线在 `HookRunner` 内串成一处（不改行为） | 无 | 断言 B7、B9；框架断言 1037 不变 |
-| B1 | 线上日志 `output:*`（把 `remediate:*` 的汇总搬出来） | B0 | 日志可分；`output:format` 能统计缺失率 |
-| B2 | Notice 落地：`FormatNotMet` / `RemediationFailed` + UI 一行小字 | B0 | 断言 B8；真机可见 |
-| B3 | `toolTurn` 改由 `ChatEngine` 回报 | B0 | 断言 B1；新增工具不再依赖手工枚举 |
-| B4 | 长按菜单"这条回复是怎么来的"（读 `OutputReport`） | B0、A 侧 `route:turn` | 四行信息齐全，缺数据显示"未记录" |
-| B4.5 | 内容/过程分层：过程块渲染为折叠行（`ToolUse.kind` 区分文件处理），摘要行由原文派生 | B0 | 断言 B11、B15；真机可见 |
-| B5 | 补救策略按 B1 的实测数据调整（0 次或保持 1 次） | B1 | `output:remediate` 数据支撑 |
-| B6 | `judge` → 记忆负反馈（可选） | B1 | 误判率可量化后再做 |
+**单一出处是 `B-PLAN.md` §2 与 §3**（阶段内容、改动文件、验收、风险都在那里）。本节只留一张对账表，避免两处各写一套：
+
+| 阶段 | 内容 | 行为变化 |
+|---|---|---|
+| B0 | `OutputReport` + 管线收口 + 非法工具 JSON 回传 | **有**（仅工具失败路径） |
+| B1 | 线上日志 `output:*` | 无 |
+| B2 | `Notice` 接线 | 有 |
+| B3 | `toolTurn` 改由 `ChatEngine` 回报 | 有（修漏洞） |
+| B4 | 内容/过程分层 + 折叠行 | 有（展示） |
+| B5 | `content_kind` + 迁移 25→26 | 有（落库） |
+| B6 | 长按菜单“这条回复是怎么来的” | 有（新入口） |
+| B7 | 补救策略 / `judge` 负反馈（数据驱动） | 可能无 |
 
 ---
 
