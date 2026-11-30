@@ -234,9 +234,9 @@ class TagMemoryService(
                 }
                 tagId?.let { id ->
                     val now = System.currentTimeMillis()
-                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != id }?.let { subId ->
-                        runCatching { links?.link(id, subId, now) }
-                            .onSuccess { log("sub:link main=" + id.take(8) + " sub=" + subId.take(8)) }
+                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != id }?.let { link ->
+                        runCatching { links?.link(id, link.tagId, now) }
+                            .onSuccess { log("sub:link main=" + id.take(8) + " sub=" + link.tagId.take(8)) }
                     }
                     // 话题突变：切断对上一轮标签的继承链；同话题才记共现
                     if (!plan.mutated) linkFromPrevious(id)
