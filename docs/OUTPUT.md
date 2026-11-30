@@ -518,3 +518,88 @@ output:used id=<id> inferred=<id|unknown> declared=[...] source=<inference|route
 | 失败容忍 | 低置信 = 不注入 | 任何失败 = 保留原文 |
 | 可解释性 | 已有日志，缺 UI | 有零碎材料，缺汇总 |
 | 成熟度 | 高（打标待落地） | 中低（按能力面加权：机械 8/10、语义闭环 3/10、可解释性 2/10、可观测 2/10） |
+
+---
+
+## 14. 死内容确定性净化（DeadContentPruner · 校准版）
+
+> 本节是 `OUTPUT-PATCH`（借鉴 CREMATOR「确定性减法 + 可逆账本」）的**校准版**：
+> 原稿伪代码基于一个不存在的工具生态（`ToolUse.output/isError/args`、`HookRunner.outputTurn`、
+> 「把规则器放 framework」），与本仓真实数据模型对不上。这里按真实结构重写，**只做设计、不写码**。
+> 定位更正：原稿说给「§2.3（内容净化）」——本仓「内容与过程分层 / 折叠」实为 **§2.1**。
+
+### 14.1 原稿假设 vs 本仓事实（已逐条核实）
+
+| 原稿假设 | 本仓事实 | 校准 |
+|---|---|---|
+| 规则器放 `framework/hook/`（纯 JVM） | `ReplyBlock` 在 **app** `com.simplechat.app.net`，framework 看不到 | 规则器放 **app 层**（`net` 包），纯函数、零 Room/UI |
+| `ToolUse.isError` / `output` / `args` | `ToolUse(id,name,kind,action,queries,url,pattern)`，**没有** isError/output/args | 「失败」读 `SearchResult.failed` / `FetchResult.failed`（结果块），不是调用块 |
+| 标记 `kind="trash"` | `ToolUse.kind` 是工具类别（搜索/图搜/读链接） | **不复用 kind**。trash = 已有「过程折叠」（§2.1），块留在 timeline、只改渲染 |
+| `HookRunner.outputTurn(rawBlocks)` | 不存在；真入口 `HookRunner.output(session, rawText:String, …)` 是**文本**、在 framework | 净化是 **app 侧对 timeline 块的判定**，不塞进 framework 的文本钩子 |
+| 记忆打标时「排除 timeline 里 trash」 | `TagMemoryService` 吃的是**纯文本 content**，不走 timeline | 记忆天然免疫时间线噪声；净化只做「防将来把 timeline 喂给模型」的护栏 |
+| `isBoilerplate`（`startsWith("好的")` / `len<5` → 丢） | 撞 §5「事实不可改」、§8「正文不可变短」、§2.1「折叠≠删除」 | **删掉**这套粗规则；正文套话交给已有 HIDE（记账），不自动删正文 |
+
+### 14.2 它其实是已有设计的显式化
+
+§2.1 已把「过程折叠（B11 原文不截断）+ HIDE 记账」定好，§4.4 已定「折叠行文本由规则派生、不调模型」。
+CREMATOR 的「确定性减法 + 可逆」落下来就是：**决定哪些过程块自动折叠 + 记账，不删除、不调模型**。
+不是新增机制，是给 §2.1/§4.4 补一个「判定器」。
+
+### 14.3 真实内核（app 层纯函数）
+
+`com.simplechat.app.net.DeadContentPruner`（纯函数，不碰 Room/UI，只处理 `List<ReplyBlock>`）：
+
+- **判定（只标、不删、不截断）**：`SearchResult.failed && results.isEmpty()`、`FetchResult.failed`、
+  以及「超长但无成功产物」的块 → 归入「自动折叠」集合。
+- **不碰**：`Text`（正文套话走 §2.1 HIDE，不在这里判）、`Thinking`（已有 auto-collapse）。
+- **不新增持久化字段**：折叠是**渲染态**，判定可重算；「可逆账本」= timeline JSON 本就全量存块（B11 不截断），点开即见原文。所以**不动 `ReplyBlock` 的序列化结构**（避免迁移）。
+- **产出** `PruneReport(prunedCount: Int, reasons: List<String>, autoCollapseIndexes: Set<Int>)`；
+  前两项喂给 `OutputReport`（framework 实体加 `prunedCount`/`prunedReasons` 两个**加性**默认字段），
+  `autoCollapseIndexes` 交给 UI 的折叠渲染（§2.1/§4.4）。
+- **保底**：若判定导致把全部 `Text` 都折叠掉 → 不折叠正文，走 §8 `output:fallback`（正文不可变空）。
+
+```kotlin
+// app 层：com.simplechat.app.net.DeadContentPruner（纯函数，真类型）
+object DeadContentPruner {
+    fun prune(blocks: List<ReplyBlock>): PruneReport {
+        val reasons = mutableListOf<String>()
+        val collapse = mutableSetOf<Int>()
+        blocks.forEachIndexed { i, b -> when (b) {
+            is ReplyBlock.SearchResult -> if (b.failed && b.results.isEmpty()) {
+                collapse += i; reasons += "折叠 1 段失败搜索（" + b.kind + "）"
+            }
+            is ReplyBlock.FetchResult -> if (b.failed) {
+                collapse += i; reasons += "折叠 1 段失败读页（" + b.url + "）"
+            }
+            else -> Unit
+        }}
+        return PruneReport(collapse.size, reasons, collapse)
+    }
+}
+```
+
+### 14.4 记忆联动（护栏，不是新数据路径）
+
+`TagMemoryService` 现在吃 content、不吃 timeline，**当前无需改**。
+护栏（B34）：将来任何「把 timeline/正文喂给打标或摘要」的新代码路径，输入必须
+`filter { 不在 autoCollapseIndexes 且非 pruned }`——防接了时间线又忘了过滤。
+
+### 14.5 CI 断言（B31–B34，落在 **app 层测试**，不进 framework build.sh）
+
+| 断言 | 内容 | 落点 |
+|---|---|---|
+| B31 | 失败 `SearchResult`/`FetchResult`（failed 且 results 空）被判入 `autoCollapseIndexes`，且 timeline 原文保留（可逆） | app |
+| B32 | 判定器**不截断**任何块（块原文长度 = 收到长度，与 B11 一致） | app |
+| B33 | 判定后正文不会变空：Text 全被误判时回落 §8 `output:fallback`，不产生空白气泡 | app |
+| B34 | 记忆/摘要的 prompt 输入不含被判 pruned 的内容 | app |
+
+### 14.6 真机验收（按本 App 现实调过）
+
+1. 让模型跑一次**失败的网页搜索/读页**（如无效 URL → `FetchResult.failed`）。
+2. 模型输出最终结论。
+3. 用户视角：正文只见结论；下方折叠行 `[已折叠 1 段失败读页]`（默认折叠态）。
+4. 点开 → 原始块全量在（B11，不截断）。
+5. 记忆打标只用最终结论，**不**把失败块内容记进标签（B34）。
+
+> 与原稿的唯一实质区别：本 App 里的「垃圾」主要是**失败的搜/读块**，不是 CREMATOR 那个世界的
+> 「500 行报错堆栈」（本仓没有这种块）；正文套话仍归 HIDE，不新增自动删正文的粗规则。
