@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -48,7 +47,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,14 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -96,7 +92,6 @@ import com.simplechat.app.ui.common.CopyIconButton
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.rememberPressPosition
-import com.simplechat.app.ui.markdown.MarkdownText
 import com.simplechat.app.ui.markdown.LocalCitationClick
 import com.simplechat.app.ui.markdown.MarkdownWithMath
 import com.simplechat.app.ui.markdown.SearchHighlightHost
@@ -118,8 +113,6 @@ import com.simplechat.app.data.FontSlot
 import com.simplechat.app.ui.common.PillShape
 import androidx.compose.animation.animateContentSize
 import com.simplechat.app.ui.common.MotionEasing
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.lazy.items
 
 /**
  * 消息列表。
@@ -1284,22 +1277,20 @@ private fun MessageActions(
             Spacer(Modifier.size(ActionGap))
         }
         CopyIconButton(ActionButtonSize, ActionIconSize, colors.processText, stringResource(R.string.action_copy), onCopy)
-        if (message.role == MessageRole.ASSISTANT) {
+        if (canContinue) {
             // 续写紧挨着「重新生成」原本的位置，两者是同一件事的两个方向（重来 / 接着写）
-            if (canContinue) {
-                ActionIcon(AppIcons.Play, stringResource(R.string.msg_continue), onContinue, colors)
-            }
-            // 朗读：进行中换成停止图标，按同一下即停。
-            // 不可用时整颗按钮不出现（见 ReadAloudEnabled / readAloudAvailable）——
-            // 留着但点了没反应更糟；弹一句"不支持"也一样糟。
-            if (ReadAloudEnabled && readAloudAvailable) {
-                ActionIcon(
-                    if (speaking) AppIcons.Stop else AppIcons.Volume,
-                    stringResource(if (speaking) R.string.tts_stop else R.string.tts_speak),
-                    onSpeak,
-                    colors,
-                )
-            }
+            ActionIcon(AppIcons.Play, stringResource(R.string.msg_continue), onContinue, colors)
+        }
+        // 朗读：进行中换成停止图标，按同一下即停。
+        // 不可用时整颗按钮不出现（见 ReadAloudEnabled / readAloudAvailable）——
+        // 留着但点了没反应更糟；弹一句"不支持"也一样糟。
+        if (ReadAloudEnabled && readAloudAvailable) {
+            ActionIcon(
+                if (speaking) AppIcons.Stop else AppIcons.Volume,
+                stringResource(if (speaking) R.string.tts_stop else R.string.tts_speak),
+                onSpeak,
+                colors,
+            )
         }
         ActionIcon(AppIcons.Edit, stringResource(R.string.action_edit), onEdit, colors)
         if (onDelete != null) ActionIcon(AppIcons.Trash, stringResource(R.string.action_delete), onDelete, colors)
@@ -1316,9 +1307,7 @@ private fun MessageActions(
             MessageMetaSlot(peeked = peeked, message = message)
         }
 
-        if (message.role == MessageRole.ASSISTANT) {
-            ActionIcon(AppIcons.Refresh, stringResource(R.string.msg_regenerate), onRegenerate, colors)
-        }
+        ActionIcon(AppIcons.Refresh, stringResource(R.string.msg_regenerate), onRegenerate, colors)
     }
 }
 

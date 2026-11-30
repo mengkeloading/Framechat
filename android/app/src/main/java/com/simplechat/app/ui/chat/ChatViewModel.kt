@@ -47,7 +47,6 @@ import com.simplechat.app.data.cleanGeneratedTitle
 import com.simplechat.app.data.createLatestReminder
 import com.simplechat.app.data.derivedTitle
 import com.simplechat.app.data.titleSystemPrompt
-import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.net.ChatApi
@@ -75,7 +74,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
@@ -3847,22 +3845,6 @@ class ChatViewModel(
             ?: settings.model
     }
 
-    private fun flush(id: String, reason: StringBuilder, content: StringBuilder) {
-        if (reason.isEmpty() && content.isEmpty()) return
-        val reasonDelta = reason.toString()
-        val contentDelta = content.toString()
-        reason.clear()
-        content.clear()
-        patch(id) {
-            it.copy(
-                reasoning = (it.reasoning.orEmpty() + reasonDelta).ifEmpty { null },
-                content = it.content + contentDelta,
-            )
-        }
-    }
-
-    /** 只替换目标那一条，其余列表项保持引用不变 —— 避免整列表重组。 */
-    /** 钩子轨迹落到日志：debug 才打，release 里这一整段会被常量折叠掉。 */
     /** B0：写入输出侧报告，按 replyId 去重，超过 [maxOutputReports] 淘汰最旧。 */
     private fun storeOutputReport(id: String, report: mychat.framework.entity.OutputReport) {
         val idx = outputReports.indexOfFirst { it.first == id }
@@ -3875,6 +3857,7 @@ class ChatViewModel(
     internal fun outputReportFor(id: String): mychat.framework.entity.OutputReport? =
         outputReports.lastOrNull { it.first == id }?.second
 
+    /** 钩子轨迹落到日志：debug 才打，release 里这一整段会被常量折叠掉。 */
     private fun recordHookTrace() {
         val trace = hookRunner.lastTrace().joinToString("\n") { it.toString() }
         lastHookTrace = trace

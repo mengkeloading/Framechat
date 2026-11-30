@@ -8,7 +8,6 @@ import mychat.framework.memory.LayeredRecall
 import mychat.framework.memory.MemoryStore
 import mychat.framework.memory.MemoryTurn
 import mychat.framework.memory.Recall
-import mychat.framework.memory.RecallHit
 import mychat.framework.memory.TagDecision
 import mychat.framework.memory.TagRecord
 import mychat.framework.memory.TagStrength
@@ -383,19 +382,6 @@ class TagMemoryService(
     }
 
     private fun fmt(value: Float): String = String.format("%.2f", value)
-
-    private fun cosineOf(a: FloatArray, b: FloatArray): Float {
-        var dot = 0f
-        var na = 0f
-        var nb = 0f
-        for (i in 0 until minOf(a.size, b.size)) {
-            dot += a[i] * b[i]
-            na += a[i] * a[i]
-            nb += b[i] * b[i]
-        }
-        if (na == 0f || nb == 0f) return 0f
-        return dot / (kotlin.math.sqrt(na) * kotlin.math.sqrt(nb))
-    }
 
     private fun encode(vector: FloatArray): ByteArray {
         val buffer = ByteBuffer.allocate(vector.size * 4)

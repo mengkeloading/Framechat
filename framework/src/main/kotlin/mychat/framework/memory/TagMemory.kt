@@ -56,7 +56,6 @@ sealed interface TagDecision {
 
 object Tagger {
 
-    /** 高于它归到已有标签。 */
     /**
      * 归入已有标签的门槛。
      *
@@ -71,9 +70,6 @@ object Tagger {
 
     /** 上限：标签表膨胀会让每轮多算 N 次余弦。 */
     const val MAX_TAGS = 200
-
-    /** 新标签名取输入前多少字。 */
-    const val NAME_LIMIT = 20
 
     /** 超过这个长度的"否定"更可能是在讲别的事，按正常话题处理。 */
     const val NEGATIVE_MAX_LENGTH = 15
@@ -91,7 +87,6 @@ object Tagger {
         assignMin: Float = ASSIGN_MIN,
         newMax: Float = NEW_MAX,
         maxTags: Int = MAX_TAGS,
-        distiller: BehaviorDistiller = NoopBehaviorDistiller,
     ): TagDecision {
         // "不对，不是这个"是对上一轮的纠正，不是新话题：短句否定一律不建标签，
         // 否则每纠正一次就多一个叫"不对"的标签。
@@ -105,8 +100,8 @@ object Tagger {
             return TagDecision.Skip(0f, "no_info")
         }
 
-        // 新标签名：先走行为蒸馏（未来接模型），蒸馏不出用规则清洗；整句提不出内容则不建
-        val newName = newTagName(text, distiller) ?: return TagDecision.Skip(0f, "no_info")
+        // 新标签名：规则提取；整句提不出内容则不建
+        val newName = newTagName(text) ?: return TagDecision.Skip(0f, "no_info")
 
         // 一个标签都没有：第一轮直接建。不比较、不判模糊 —— 没有可比的东西。
         if (tags.isEmpty()) {
@@ -126,26 +121,14 @@ object Tagger {
     }
 
     /**
-     * 新建标签名的防御性两级漏斗：
-     * 第一级纯代码规则（[TagNameSanitizer.extract]，永远先走、不碰模型）；
-     * 第二级模型行为蒸馏（[BehaviorDistiller]，仅第一级空手而归时）；
-     * 蒸馏失败/超时/格式错误 → 首句截断兜底。全部落空返回 null，调用方 Skip。
+     * 新建标签名的防御性漏斗：
+     * 纯代码规则提取（[TagNameSanitizer.extract]）；空手而归走首句截断兜底（[TagNameSanitizer.fallback]）。
+     * 全部落空返回 null，调用方 Skip。
      */
-    private fun newTagName(text: String, distiller: BehaviorDistiller): String? {
+    private fun newTagName(text: String): String? {
         val baseName = TagNameSanitizer.extract(text)
         if (baseName != null) return TagNameSanitizer.fit(baseName)
-        val distilled = distiller.distill(text)
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            ?.joinToString(" ")
-            ?.takeIf { it.isNotBlank() }
-        if (distilled != null) return TagNameSanitizer.fit(distilled)
         return TagNameSanitizer.fallback(text)
-    }
-
-    fun nameOf(text: String): String {
-        val trimmed = text.trim().replace('\n', ' ')
-        return if (trimmed.length <= NAME_LIMIT) trimmed else trimmed.take(NAME_LIMIT)
     }
 
     private fun cosine(a: FloatArray, b: FloatArray): Float {

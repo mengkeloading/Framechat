@@ -181,10 +181,6 @@ class HookRunner(
         val FORMAT_HEADINGS = listOf("输出格式", "输出结构")
     }
 
-    /** 模块声明的格式标记。 */
-    fun formatMarksOf(id: String): List<String> =
-        source.getPackage(id)?.manifest?.formatMarks.orEmpty()
-
     /**
      * 需要补救时返回 (模块 id, 输出结构)；不需要补救返回 null。
      * 需要补救但拿不到结构时记一行 skip —— 静默跳过最难查。

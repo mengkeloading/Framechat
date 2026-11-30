@@ -1,11 +1,11 @@
 package mychat.framework.memory
 
 /**
- * 标签名清洗：防御性两级漏斗的第一级（纯代码规则，绝对不碰模型）。
+ * 标签名清洗：从整句里提取实体当标签名（纯代码规则，绝对不碰模型）。
  *
  * 真机日志暴露的问题：Tagger 直接拿整句当标签名，标签库迅速膨胀。
- * 第一级按优先级提取实体：英文/代码词 → 特定句式主语 → 去语气词后的残余核心；
- * 提取不出才交给第二级（[BehaviorDistiller] 模型蒸馏），再不行走首句截断兜底。
+ * 按优先级提取实体：英文/代码词 → 特定句式主语 → 去虚词后的残余核心；
+ * 提取不出走首句截断兜底，仍提不出则不建标签。
  */
 object TagNameSanitizer {
 
@@ -36,7 +36,7 @@ object TagNameSanitizer {
     private val INTERJECTION_CHARS = "啊哦呃咦呜吁嗯哈呀喂噢诶喔"
 
     /**
-     * 第一级规则提取；提取不出明确实体返回 null（由调用方走第二级/兜底）。
+     * 第一级规则提取；提取不出明确实体返回 null（由调用方走首句截断兜底）。
      */
     fun extract(text: String): String? {
         val trimmed = text.trim()
@@ -54,9 +54,6 @@ object TagNameSanitizer {
         if (core.length >= MIN_CORE_LENGTH) return core
         return null
     }
-
-    /** 规则清洗整句（extract 的截断封装）。 */
-    fun sanitize(text: String): String? = extract(text)?.let { fit(it) }
 
     /** 首句截断兜底：前 10 字去标点与语气词；提不出内容返回 null。 */
     fun fallback(text: String): String? {
