@@ -147,6 +147,8 @@ fun MessageList(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     onCopy: (UiMessage) -> Unit = {},
     onRegenerate: (UiMessage) -> Unit = {},
+    /** B6：长按菜单「这条回复是怎么来的」（仅助手消息）。 */
+    onShowReport: (UiMessage) -> Unit = {},
     /** 继续生成：接着这条回复往下写（只有扩展通道能续，见 `ContinuePolicy`）。 */
     onContinue: (UiMessage) -> Unit = {},
     supportsContinuation: Boolean = true,
@@ -364,6 +366,7 @@ fun MessageList(
                 },
                 onCopy = { onCopy(message) },
                 onRegenerate = { onRegenerate(message) },
+                onShowReport = if (message.role == MessageRole.ASSISTANT) { onShowReport(message) } else null,
                 onContinue = { onContinue(message) },
                 onSpeak = { onSpeak(message) },
                 onEdit = { onEdit(message) },
@@ -418,6 +421,7 @@ private fun MessageRow(
     onTogglePeek: () -> Unit,
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
+    onShowReport: (() -> Unit)? = null,
     onContinue: () -> Unit,
     onSpeak: () -> Unit,
     onEdit: () -> Unit,
@@ -513,6 +517,13 @@ private fun MessageRow(
                 AppMenuItem(stringResource(R.string.msg_regenerate), AppIcons.Refresh) {
                     menuOpen = false
                     onRegenerate()
+                }
+                // B6：仅助手消息 —— 查看这条回复被 B 侧怎么处理（OutputReport）
+                if (onShowReport != null) {
+                    AppMenuItem(stringResource(R.string.msg_explain_source), AppIcons.Info) {
+                        menuOpen = false
+                        onShowReport?.invoke()
+                    }
                 }
                 // 续写：只在真能续的时候出现（见 ContinuePolicy 的五条否决）
                 if (canContinue) {

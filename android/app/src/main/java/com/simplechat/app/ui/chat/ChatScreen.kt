@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
@@ -233,6 +234,8 @@ fun ChatScreen(
      */
     var editingMessage by remember { mutableStateOf<UiMessage?>(null) }
     var aiEditTarget by remember { mutableStateOf<UiMessage?>(null) }
+    /** B6：长按菜单「这条回复是怎么来的」的目标消息 id；非 null 时弹 OutputReport 弹窗。 */
+    var explainId by remember { mutableStateOf<String?>(null) }
     var inputBeforeEdit by remember { mutableStateOf("") }
 
     /** 待发送附件（图片 / 纯文本文件）。 */
@@ -1312,6 +1315,12 @@ fun ChatScreen(
                                 resumeFollowing()
                                 vm.regenerate(message)
                             },
+                            onShowReport = { message ->
+                                explainId = message.id
+                                if (com.simplechat.app.BuildConfig.DEBUG) {
+                                    com.simplechat.app.log.UsageLog.record("ui:show_report id=" + message.id)
+                                }
+                            },
                             supportsContinuation = vm.supportsContinuation,
                             onContinue = { message ->
                                 /*
@@ -1458,6 +1467,10 @@ fun ChatScreen(
                             ),
                     )
             }
+        }
+
+        explainId?.let { id ->
+            OutputReportDialog(vm.outputReportFor(id)) { explainId = null }
         }
 
         excerpt?.let { snapshot ->
@@ -2426,5 +2439,77 @@ private fun AtomRow(
         } else {
             Text("未开放", fontSize = 12.sp, color = dim)
         }
+    }
+}
+
+/**
+ * B6：长按菜单「这条回复是怎么来的」弹窗（`OUTPUT.md` §4 / B6）。
+ *
+ * 四行诊断信息，全部来自内存里的 [OutputReport]（不落库）：
+ * - 技能 = usedInferred（null 显示"未记录"）+ 末尾标注来源 usedSource
+ * - 改写 = rewritten ? rewriteModule : "无"
+ * - 格式 = formatMissing 空 ? "满足" : 缺失标记
+ * - 声明 = usedDeclared（空显示"无"）+ "（未采信）"
+ *
+ * 查不到记录（历史消息 / 未记录）→ 只显示一句"本消息未记录决策详情"。
+ */
+@Composable
+private fun OutputReportDialog(report: mychat.framework.entity.OutputReport?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(Res.get(R.string.msg_explain_source)) },
+        text = {
+            if (report == null) {
+                Text(Res.get(R.string.explain_no_detail))
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    ExplainRow(
+                        label = Res.get(R.string.explain_row_skill),
+                        value = (report.usedInferred ?: Res.get(R.string.explain_not_recorded)) +
+                            " · " + report.usedSource,
+                    )
+                    ExplainRow(
+                        label = Res.get(R.string.explain_row_rewrite),
+                        value = if (report.rewritten) {
+                            report.rewriteModule ?: Res.get(R.string.explain_not_recorded)
+                        } else {
+                            Res.get(R.string.explain_none)
+                        },
+                    )
+                    ExplainRow(
+                        label = Res.get(R.string.explain_row_format),
+                        value = if (report.formatMissing.isEmpty()) {
+                            Res.get(R.string.explain_satisfied)
+                        } else {
+                            report.formatMissing.joinToString("、")
+                        },
+                    )
+                    ExplainRow(
+                        label = Res.get(R.string.explain_row_declared),
+                        value = (if (report.usedDeclared.isEmpty()) {
+                            Res.get(R.string.explain_none)
+                        } else {
+                            report.usedDeclared.joinToString("、")
+                        }) + Res.get(R.string.explain_untrusted_suffix),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(Res.get(R.string.action_close)) } },
+    )
+}
+
+/** 弹窗里的一行「标签 · 值」。 */
+@Composable
+private fun ExplainRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(min = 44.dp),
+        )
+        Spacer(Modifier.size(10.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }

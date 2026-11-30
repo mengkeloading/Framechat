@@ -3199,6 +3199,9 @@ class ChatViewModel(
             // 注意：此判据依赖「生图是当前唯一工具」这一事实。
             // 新增任何工具时必须同步扩展，否则钩子 B 会在工具轮次被误触发。
             val toolTurn = pendingImageTool || generatedImageAttached || imageToolFailed
+            // B6：OutputReport 在末尾统一构建（那时 inference/declared/formatMissing 都齐），这里只捕获改写位
+            var bRewritten = false
+            var bFormatMissing: List<String> = emptyList()
             if (!toolTurn && status == MessageStatus.DONE && finalContent.isNotBlank() &&
                 stored.enabledModules.isNotEmpty()
             ) {
@@ -3224,31 +3227,7 @@ class ChatViewModel(
                     selected = pendingSelected,
                 )
                 if (hookB is HookBResult.Rewrite) shownContent = hookB.text
-                val toolErrors = toolErrorRaw?.let { listOf("""{"INVALID_JSON":$it}""") } ?: emptyList()
-                val outputReport = mychat.framework.entity.OutputReport.forTurn(
-                    turnId = currentTurnId,
-                    rewritten = hookB is HookBResult.Rewrite,
-                    similarityScore = pendingRouteScore?.toDouble(),
-                    toolErrors = toolErrors,
-                )
-                storeOutputReport(replyId, outputReport)
-                // B1：线上可观测（走 UsageLog，非 DEBUG）—— 按 OUTPUT.md §7 打 output:* 
-                com.simplechat.app.log.UsageLog.record(
-                    "output:rewrite id=" + replyId +
-                        " module=" + pendingSelected.firstOrNull() +
-                        " rewritten=" + outputReport.rewritten
-                )
-                com.simplechat.app.log.UsageLog.record(
-                    "output:used id=" + replyId +
-                        " source=" + outputReport.usedSource +
-                        (if (outputReport.usedScore != null) " score=" + outputReport.usedScore else "")
-                )
-                if (outputReport.toolErrors.isNotEmpty()) {
-                    com.simplechat.app.log.UsageLog.record(
-                        "output:tool_error id=" + replyId +
-                            " name=image raw_len=" + (toolErrorRaw?.length ?: 0)
-                    )
-                }
+                bRewritten = hookB is HookBResult.Rewrite
                 recordHookTrace()
             }
 
@@ -3314,6 +3293,11 @@ class ChatViewModel(
                         remedied?.let { buffer.toString() },
                         check
                     )
+                    // B6：捕获缺失标记——补救后仍缺才算"未满足"，成功替换/已满足则清空
+                    bFormatMissing = when (remedy.status) {
+                        "ok", "replaced" -> emptyList()
+                        else -> (check?.missing ?: emptyList())
+                    }
                     // B1：格式未达标的线上单行汇总（OUTPUT.md §7）
                     com.simplechat.app.log.UsageLog.record(
                         "output:format id=" + replyId + " module=" + missingId +
@@ -3346,14 +3330,14 @@ class ChatViewModel(
              * 模块使用声明：模型在末尾写的 [[USED:x]] 已经在上面被剥掉了，
              * 这里只把结果记下来 —— 用来判断“加载了但没用”还是“用了但没声明”。
              */
+            // B6：inference/declared 挪出 DEBUG（release 也要填 OutputReport）；DEBUG 只保留日志
+            val inference = mychat.framework.hook.UsageInference().infer(stored.enabledModules)
+            val declared = directiveResult.meta[DirectiveEngine.META_USED].orEmpty()
             if (BuildConfig.DEBUG) {
-                val loaded = stored.enabledModules
-                val inference = mychat.framework.hook.UsageInference().infer(loaded)
                 val usedText = inference.used ?: "unknown"
-                val line = "loaded=" + loaded.joinToString(",") +
+                val line = "loaded=" + stored.enabledModules.joinToString(",") +
                     " used=" + usedText + " (inferred:" + inference.reason + ")"
                 android.util.Log.d("MyChat/Used", line)
-                val declared = directiveResult.meta[DirectiveEngine.META_USED].orEmpty()
                 if (declared.isNotEmpty()) {
                     android.util.Log.d("MyChat/Used", "declared=$declared (ignored)")
                 }
@@ -3361,6 +3345,47 @@ class ChatViewModel(
                     withContext(Dispatchers.IO) {
                         com.simplechat.app.log.UsageLog.record(line)
                     }
+                }
+            }
+
+            // B6：统一构建 OutputReport（门槛与 3202 的 B 侧块一致：只在有 B 侧处理的那条上）
+            if (!toolTurn && status == MessageStatus.DONE && finalContent.isNotBlank() &&
+                stored.enabledModules.isNotEmpty()
+            ) {
+                val usedSource = mychat.framework.entity.OutputReport.strongest(
+                    if (pendingRouteScore != null) mychat.framework.entity.OutputReport.SOURCE_SIMILARITY else null,
+                    if (inference.used != null) mychat.framework.entity.OutputReport.SOURCE_INFERENCE else null,
+                    if (pendingSelected.isNotEmpty()) mychat.framework.entity.OutputReport.SOURCE_ROUTE else null,
+                )
+                val toolErrors = toolErrorRaw?.let { listOf("""{"INVALID_JSON":$it}""") } ?: emptyList()
+                val outputReport = mychat.framework.entity.OutputReport.forTurn(
+                    turnId = currentTurnId,
+                    rewritten = bRewritten,
+                    similarityScore = pendingRouteScore?.toDouble(),
+                    toolErrors = toolErrors,
+                    usedInferred = inference.used,
+                    rewriteModule = null,
+                    formatMissing = bFormatMissing,
+                    usedDeclared = declared,
+                    usedSource = usedSource,
+                )
+                storeOutputReport(replyId, outputReport)
+                // B6：线上可观测（走 UsageLog，非 DEBUG）—— 按 OUTPUT.md §7 打 output:*
+                com.simplechat.app.log.UsageLog.record(
+                    "output:rewrite id=" + replyId +
+                        " module=" + pendingSelected.firstOrNull() +
+                        " rewritten=" + outputReport.rewritten
+                )
+                com.simplechat.app.log.UsageLog.record(
+                    "output:used id=" + replyId +
+                        " source=" + outputReport.usedSource +
+                        (if (outputReport.usedScore != null) " score=" + outputReport.usedScore else "")
+                )
+                if (outputReport.toolErrors.isNotEmpty()) {
+                    com.simplechat.app.log.UsageLog.record(
+                        "output:tool_error id=" + replyId +
+                            " name=image raw_len=" + (toolErrorRaw?.length ?: 0)
+                    )
                 }
             }
 

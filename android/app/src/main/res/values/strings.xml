@@ -666,6 +666,17 @@
     </string-array>
     <string name="msg_continue">继续生成</string>
     <string name="msg_fork_from_here">从这里新建对话</string>
+    <!-- B6：长按菜单「这条回复是怎么来的」弹窗 -->
+    <string name="msg_explain_source">这条回复是怎么来的</string>
+    <string name="explain_row_skill">技能</string>
+    <string name="explain_row_rewrite">改写</string>
+    <string name="explain_row_format">格式</string>
+    <string name="explain_row_declared">声明</string>
+    <string name="explain_not_recorded">未记录</string>
+    <string name="explain_none">无</string>
+    <string name="explain_satisfied">满足</string>
+    <string name="explain_untrusted_suffix">（未采信）</string>
+    <string name="explain_no_detail">本消息未记录决策详情</string>
     <string name="msg_expand_all">展开全部</string>
     <string name="msg_variant_prev">上一个版本</string>
     <string name="msg_variant_next">下一个版本</string>

@@ -651,6 +651,17 @@
     <string name="msg_regenerate">Regenerate</string>
     <string name="msg_continue">Continue generating</string>
     <string name="msg_fork_from_here">Start a new chat from here</string>
+    <!-- B6: long-press menu "how this reply was made" dialog -->
+    <string name="msg_explain_source">How this reply was made</string>
+    <string name="explain_row_skill">Skill</string>
+    <string name="explain_row_rewrite">Rewrite</string>
+    <string name="explain_row_format">Format</string>
+    <string name="explain_row_declared">Declared</string>
+    <string name="explain_not_recorded">not recorded</string>
+    <string name="explain_none">none</string>
+    <string name="explain_satisfied">met</string>
+    <string name="explain_untrusted_suffix">(untrusted)</string>
+    <string name="explain_no_detail">No decision details recorded for this message</string>
     <string name="msg_expand_all">Expand all</string>
     <string name="msg_variant_prev">Previous version</string>
     <string name="msg_variant_next">Next version</string>

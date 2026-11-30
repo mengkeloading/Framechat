@@ -1,7 +1,7 @@
 package mychat.framework.entity
 
 /**
- * 一条助手回复的输出侧报告（`OUTPUT.md` §4.3 / B0）。
+ * 一条助手回复的输出侧报告（`OUTPUT.md` §4.3 / B0-B6）。
  *
  * 描述"这条回复被 B 侧怎么处理"：改写、格式、证据来源。它是**注解/报告**，
  * 不是渲染体——渲染在 `OUTPUT.md` §4，这里只留可解释的元数据。
@@ -9,26 +9,25 @@ package mychat.framework.entity
  * 边界（回扣既有文档）：
  * - **不落库**（`OUTPUT.md` §9）；B 侧无状态（`B-DESIGN.md` §10），跨轮由 A 侧管。
  * - `turnId` 来自 `HookSession.turnId`（`SESSION.md` §3.2）；未接线时为 null。
- * - B0 阶段只搭结构：`usedInferred`/`usedSource`/`usedScore` 取占位值，
- *   管家相似度取证（`similarity`）是后续步骤，未接入前恒为 `none`。
+ * - 拿不到的数据保持默认（null / 空），**不编**——UI 显示"未记录"（§4.3 可靠性底线）。
  */
 data class OutputReport(
     val turnId: String? = null,
     /** ② 是否发生改写（B 钩子返回 Rewrite）。 */
     val rewritten: Boolean = false,
-    /** 是否用了推断（管家相似度取证）。B0 恒 false。 */
-    val usedInferred: Boolean = false,
-    /**
-     * 证据来源，取值固定四档：`similarity > inference > route > none`。
-     * 按此优先级取最高一档；无证据时 `none`。B0 恒 `none`。
-     */
+    /** 推断出的"这条实际用了哪个模块"（null = 未记录）。UsageInference 优先，回退 route.selected。 */
+    val usedInferred: String? = null,
+    /** 证据来源，取值固定四档：`similarity > inference > route > none`。 */
     val usedSource: String = "none",
-    /** 对应 `usedSource` 的分数（如相似度分值）；无则 null。B0 恒 null。 */
+    /** 对应 `usedSource` 的分数（如相似度分值）；无则 null。 */
     val usedScore: Double? = null,
-    /**
-     * 本轮因参数残缺而回传 `{"INVALID_JSON": raw}` 的工具调用（`raw` 为原样参数）。
-     * 非空即该轮发生过 `output:tool_error`（B0 工具契约）。
-     */
+    /** ② 是哪个模块改写的；无法归属 / 未改写时为 null。 */
+    val rewriteModule: String? = null,
+    /** ④ 缺失的 required 标记（按模块）；空 = 满足。 */
+    val formatMissing: List<String> = emptyList(),
+    /** ③ 模型自称用了什么（`[[!USED]]`，仅记录，不采信）。 */
+    val usedDeclared: List<String> = emptyList(),
+    /** 本轮因参数残缺而回传 `{"INVALID_JSON": raw}` 的工具调用（B0 工具契约）。 */
     val toolErrors: List<String> = emptyList(),
 ) {
     companion object {
@@ -51,20 +50,30 @@ data class OutputReport(
         }
 
         /**
-         * B1：按相似度取证落 `usedSource`/`usedScore` 的构造入口。
-         * 只要有相似度得分就落 `similarity` 档（最高优先级）并填入分数；否则回落 `none`。
+         * 按相似度取证落 `usedSource`/`usedScore` 的构造入口（B1）；
+         * B6 起扩展为可带完整四行字段的构造：
+         * - `usedSource` 显式给（如最强档）时用它，否则由 [similarityScore] 推 `similarity`/`none`；
+         * - [usedInferred]/[rewriteModule]/[formatMissing]/[usedDeclared] 拿不到就留默认（不编）。
          */
         fun forTurn(
             turnId: String?,
             rewritten: Boolean,
             similarityScore: Double? = null,
             toolErrors: List<String> = emptyList(),
+            usedInferred: String? = null,
+            rewriteModule: String? = null,
+            formatMissing: List<String> = emptyList(),
+            usedDeclared: List<String> = emptyList(),
+            usedSource: String? = null,
         ): OutputReport = OutputReport(
             turnId = turnId,
             rewritten = rewritten,
-            usedInferred = similarityScore != null,
-            usedSource = strongest(if (similarityScore != null) SOURCE_SIMILARITY else null),
+            usedInferred = usedInferred,
+            usedSource = usedSource ?: strongest(if (similarityScore != null) SOURCE_SIMILARITY else null),
             usedScore = similarityScore,
+            rewriteModule = rewriteModule,
+            formatMissing = formatMissing,
+            usedDeclared = usedDeclared,
             toolErrors = toolErrors,
         )
     }
