@@ -2,6 +2,7 @@ package mychat.framework
 
 import mychat.framework.core.TurnResult
 import mychat.framework.sim.Simulator
+import mychat.framework.sim.fakeModule
 import kotlin.system.exitProcess
 
 private var passed = 0
@@ -47,6 +48,29 @@ fun main() {
     val c2 = sim.feedRoute(CircuitBreakerFresh(), "empty")
     check("sim: empty 不熔断", !c2.isDegraded(0))
     eq("sim: empty 不计入", 0, c2.count)
+
+    // 场景 5：模块注入——选中 FakeModule 后，system 提示词含固定 inject 文本
+    val injectText = "【已加载技能】测试模块已生效"
+    val simWithModule = Simulator(modules = listOf(fakeModule()))
+    val r5 = simWithModule.runTurn(
+        conversationId = "c5",
+        input = "帮我看看测试模块",
+        lines = listOf(textLine),
+        selected = setOf("fake_module"),
+        activeHardModules = listOf("fake_module"),
+    )
+    check(
+        "sim: 选中模块后 system 提示词含 inject 文本",
+        r5.requestBody.contains(injectText),
+        "requestBody 未包含 " + injectText,
+    )
+
+    // 场景 6：空模块——不选任何模块时，system 提示词不含该文本
+    val r6 = Simulator().runTurn("c6", "随便聊聊", listOf(textLine))
+    check(
+        "sim: 空模块不注入，system 提示词不含 inject 文本",
+        !r6.requestBody.contains(injectText),
+    )
 
     println()
     println("PASS $passed / ${passed + failures.size}")

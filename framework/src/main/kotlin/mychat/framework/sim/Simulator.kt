@@ -9,6 +9,7 @@ import mychat.framework.hook.GatedHostBridge
 import mychat.framework.hook.HookSession
 import mychat.framework.hook.JsExecutor
 import mychat.framework.hook.ModuleDispatcher
+import mychat.framework.hook.ModulePackage
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.session.CircuitBreakerState
 
@@ -23,10 +24,12 @@ import mychat.framework.session.CircuitBreakerState
 class Simulator(
     private val clock: SimClock = FixedClock(0),
     private val ids: TurnIdGen = MemTurnIdGen(),
+    /** 启用的模块（填内容时换成真模块）；空 = 不注入。 */
+    private val modules: List<ModulePackage> = emptyList(),
 ) {
 
-    /** 空模块源：只当"没启用任何模块"跑骨架。填内容时换成真 `ModuleRegistry`。 */
-    val source = ModuleRegistry.of(emptyList())
+    /** 模块源：空模块时 `chain`/`selected` 都空 → 直通不注入。 */
+    val source: ModuleRegistry = ModuleRegistry.of(modules)
 
     private val dispatcher = ModuleDispatcher(
         source = source,
@@ -35,27 +38,41 @@ class Simulator(
         bridges = GatedHostBridge.factory(source, AuditLog(), { null }),
     )
 
-    /** 跑一条轮次。`lines` 是预置 SSE；`toolResults` 是各工具名的固定回包。 */
+    /** 跑一条轮次。`lines` 是预置 SSE；`toolResults` 是各工具名的固定回包；
+     *  `selected`/`activeHardModules` 模拟 App 侧路由把哪些模块选进注入。 */
     fun runTurn(
         conversationId: String,
         input: String,
         lines: List<String>,
         toolResults: Map<String, String> = emptyMap(),
+        selected: Set<String> = emptySet(),
+        activeHardModules: List<String> = emptyList(),
     ): SimResult {
         val turnId = ids.next(conversationId)
+        val transport = FakeTransport(lines)
         val engine = ChatEngine(
             dispatcher = dispatcher,
             builder = RequestBuilder(source),
-            transport = FakeTransport(lines),
+            transport = transport,
             tools = FakeTools(toolResults),
         )
-        val session = HookSession(id = conversationId, turnId = turnId)
-        val turn = engine.runTurn(session, input)
+        val session = HookSession(
+            id = conversationId,
+            activeHardModules = activeHardModules,
+            turnId = turnId,
+        )
+        val turn = engine.runTurn(session, input, selected = selected)
         val report = OutputReport(
             turnId = turnId,
             rewritten = turn is TurnResult.Reply && turn.rewritten,
         )
-        return SimResult(turn = turn, report = report, circuit = CircuitBreakerState(), turnId = turnId)
+        return SimResult(
+            turn = turn,
+            report = report,
+            circuit = CircuitBreakerState(),
+            turnId = turnId,
+            requestBody = transport.requestBody,
+        )
     }
 
     /** 喂一次路由结果进熔断（`reason` → 是否记失败），返回新状态。骨架里驱动 [CircuitBreakerState]。 */
@@ -69,4 +86,6 @@ data class SimResult(
     val report: OutputReport,
     val circuit: CircuitBreakerState,
     val turnId: String,
+    /** 本轮发给传输层的请求体（JSON），A 侧注入的 system 提示词在里头，用于断言。 */
+    val requestBody: String = "",
 )

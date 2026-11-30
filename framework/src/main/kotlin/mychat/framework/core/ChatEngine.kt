@@ -57,9 +57,12 @@ class ChatEngine(
         userInput: String,
         history: List<Message> = emptyList(),
         attachments: List<Attachment> = emptyList(),
-        onDelta: (String) -> Unit = {}
+        onDelta: (String) -> Unit = {},
+        /** 本轮被前缀/路由选中的模块 id；框架不自决，由调用方（App 侧路由）传入。 */
+        selected: Set<String> = emptySet(),
+        forced: Boolean = false,
     ): TurnResult {
-        val hookA = dispatcher.dispatchInput(session, userInput, history, attachments)
+        val hookA = dispatcher.dispatchInput(session, userInput, history, attachments, selected, forced)
         if (hookA is HookAResult.Local) return TurnResult.Local(hookA.text)
 
         val effectiveInput = hookA.text.ifEmpty { userInput }
