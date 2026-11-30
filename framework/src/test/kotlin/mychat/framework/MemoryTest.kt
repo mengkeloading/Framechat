@@ -16,6 +16,7 @@ import mychat.framework.embedding.Vectors
 import mychat.framework.memory.MemoryItem
 import mychat.framework.memory.TaggedTurn
 import mychat.framework.memory.TagStrength
+import mychat.framework.memory.TagNameSanitizer
 import mychat.framework.memory.Tagger
 import kotlin.system.exitProcess
 
@@ -137,9 +138,21 @@ private fun taggingTests() {
     eq("tag: 谢谢 → no_info", "no_info", (noInfo("谢谢") as? TagDecision.Skip)?.reason)
     eq("tag: 两字输入 → no_info", "no_info", (noInfo("嗯嗯") as? TagDecision.Skip)?.reason)
 
-    // 9. 名字截断
+    // 9. 名字截断：上限 15 字，超长留 14 字加省略号
     val long = Tagger.decide(origin, emptyList(), "一二三四五六七八九十一二三四五六七八九十多余的")
-    eq("tag: 名字截到 20 字", 20, (long as? TagDecision.Create)?.name?.length)
+    eq("tag: 名字截到 15 字", 15, (long as? TagDecision.Create)?.name?.length)
+
+    // 10. 标签名清洗：用户整句不当标签名（真机日志暴露的膨胀 bug）
+    val stink = Tagger.decide(origin, emptyList(), "我叫张三，我特别喜欢用 Kotlin 写安卓")
+    check("tag: 整句照常建标签", stink is TagDecision.Create, stink.toString())
+    val stinkName = (stink as? TagDecision.Create)?.name
+    check("tag: 标签名不是原句", stinkName != "我叫张三，我特别喜欢用 Kotlin 写安卓", stinkName.toString())
+    check("tag: 标签名 ≤15 字", stinkName!!.length <= 15, stinkName)
+    check("tag: 标签名保留核心词", stinkName!!.contains("张三") && stinkName!!.contains("Kotlin"), stinkName)
+    eq("tag: 纯语气词 → no_info", "no_info", (noInfo("啊哦呃咦呜吁") as? TagDecision.Skip)?.reason)
+    eq("sanitize: 整句 → 精简短词", "张三 Kotlin", TagNameSanitizer.sanitize("我叫张三，我特别喜欢用 Kotlin 写"))
+    eq("sanitize: 带后缀的整句", "张三 Kotlin 安卓", TagNameSanitizer.sanitize("我叫张三，我特别喜欢用 Kotlin 写安卓"))
+    eq("sanitize: 纯语气词 → null", null, TagNameSanitizer.sanitize("啊哦呃咦呜吁"))
 }
 
 // ---------- mentions 与质心 ----------

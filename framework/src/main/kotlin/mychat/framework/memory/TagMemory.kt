@@ -91,6 +91,7 @@ object Tagger {
         assignMin: Float = ASSIGN_MIN,
         newMax: Float = NEW_MAX,
         maxTags: Int = MAX_TAGS,
+        distiller: BehaviorDistiller = NoopBehaviorDistiller,
     ): TagDecision {
         // "不对，不是这个"是对上一轮的纠正，不是新话题：短句否定一律不建标签，
         // 否则每纠正一次就多一个叫"不对"的标签。
@@ -104,21 +105,35 @@ object Tagger {
             return TagDecision.Skip(0f, "no_info")
         }
 
+        // 新标签名：先走行为蒸馏（未来接模型），蒸馏不出用规则清洗；整句提不出内容则不建
+        val newName = newTagName(text, distiller) ?: return TagDecision.Skip(0f, "no_info")
+
         // 一个标签都没有：第一轮直接建。不比较、不判模糊 —— 没有可比的东西。
         if (tags.isEmpty()) {
-            return TagDecision.Create(nameOf(text), 0f, reason = "first")
+            return TagDecision.Create(newName, 0f, reason = "first")
         }
         val best = tags.maxByOrNull { cosine(query, it.vector) }
-            ?: return TagDecision.Create(nameOf(text), 0f, reason = "first")
+            ?: return TagDecision.Create(newName, 0f, reason = "first")
         val score = cosine(query, best.vector)
         if (score >= assignMin) return TagDecision.Assign(best.id, score)
         // 不够像就不能算"属于已有话题"：模糊时建新标签，而不是丢掉这一轮。
         // 丢掉会让"帮我写个故事"这种跟哪个话题都只有 0.46 相似的输入永远进不了记忆。
         if (tags.size >= maxTags) return TagDecision.LimitReached(score)
         if (score >= newMax) {
-            return TagDecision.Create(nameOf(text), score, reason = "ambiguous_new")
+            return TagDecision.Create(newName, score, reason = "ambiguous_new")
         }
-        return TagDecision.Create(nameOf(text), score)
+        return TagDecision.Create(newName, score)
+    }
+
+    /** 新建标签名的统一入口：蒸馏优先，规则清洗兜底。 */
+    private fun newTagName(text: String, distiller: BehaviorDistiller): String? {
+        val distilled = distiller.distill(text)
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(" ")
+            ?.takeIf { it.isNotBlank() }
+        if (distilled != null) return TagNameSanitizer.fit(distilled)
+        return TagNameSanitizer.sanitize(text)
     }
 
     fun nameOf(text: String): String {
