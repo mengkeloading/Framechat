@@ -503,6 +503,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         imageRequest: ImageRequest? = null,
         versionGroup: String? = null,
         receipt: Boolean = false,
+        contentKind: String = "text",
     ): MessageEntity {
         val id = UUID.randomUUID().toString()
         val entity = newMessageEntity(
