@@ -669,6 +669,7 @@
     <string name="notice_output_fallback">Original answer restored</string>
     <!-- §14: collapsed dead-content step title -->
     <string name="process_collapsed_invalid">Collapsed invalid output</string>
+    <string name="process_expanded_invalid">Expanded invalid output</string>
     <string name="msg_expand_all">Expand all</string>
     <string name="msg_variant_prev">Previous version</string>
     <string name="msg_variant_next">Next version</string>

@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import com.simplechat.app.ui.markdown.rememberSearchTextDecoration
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -29,7 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,15 +125,15 @@ fun TimelinePanel(
                                 color = colors.processText,
                             )
                         }
-                        // §14：被判成死内容的过程步 → 紧凑折叠行 [已折叠无效输出]（默认收起）
+                        // §14：被判成死内容的过程步 → 紧凑折叠行 [已折叠无效输出]（默认收起），点开展开原始数据
                         is TimelineStep.Search ->
-                            if (step.isTrash) TrashStepRow(AppIcons.Search) else SearchStep(step, onOpenSources)
+                            if (step.isTrash) TrashStepRow(AppIcons.Search) { TrashSearchDetail(step) } else SearchStep(step, onOpenSources)
                         is TimelineStep.Open ->
-                            if (step.isTrash) TrashStepRow(AppIcons.Globe) else OpenStepRow(step)
+                            if (step.isTrash) TrashStepRow(AppIcons.Globe) { TrashPagesDetail(step.pages) } else OpenStepRow(step)
                         is TimelineStep.Find ->
-                            if (step.isTrash) TrashStepRow(AppIcons.Globe) else FindStepRow(step)
+                            if (step.isTrash) TrashStepRow(AppIcons.Globe) { TrashPatternsDetail(step.patterns) } else FindStepRow(step)
                         is TimelineStep.ReadLink ->
-                            if (step.isTrash) TrashStepRow(AppIcons.MessageSquare) else ReadLinkStepRow(step)
+                            if (step.isTrash) TrashStepRow(AppIcons.MessageSquare) { TrashPagesDetail(step.links) } else ReadLinkStepRow(step)
                     }
                 }
             }
@@ -418,23 +422,84 @@ private fun ToolRow(
     }
 }
 
-/** §14：死内容过程步的紧凑折叠行（默认收起）——只显示 [已折叠无效输出]；原块仍在时间线 JSON 里（B11 可逆）。 */
+/** §14：死内容过程步的折叠行（默认收起）——标题 [已折叠无效输出]，点击展开原始调用数据（B11 可逆）。 */
 @Composable
-private fun TrashStepRow(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun TrashStepRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    detail: @Composable () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
     val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.processText,
-            modifier = Modifier.size(15.dp),
-        )
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.processText,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = if (expanded) {
+                    "[" + stringResource(R.string.process_expanded_invalid) + "]"
+                } else {
+                    "[" + stringResource(R.string.process_collapsed_invalid) + "]"
+                },
+                style = ProcessTextStyle,
+                color = colors.processText,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                contentDescription = null,
+                tint = colors.processText,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.padding(start = 25.dp)) { detail() }
+        }
+    }
+}
+
+/** 展开后的搜索详情：失败的那次搜索到底查了什么。 */
+@Composable
+private fun TrashSearchDetail(step: TimelineStep.Search) {
+    val colors = LocalChatColors.current
+    Text(
+        text = stringResource(R.string.search_failed) + " · " + step.queries.joinToString("、"),
+        style = ProcessTextStyle,
+        color = colors.processText,
+    )
+}
+
+/** 展开后的页面详情：失败的那次打开/阅读的目标。 */
+@Composable
+private fun TrashPagesDetail(pages: List<PageRef>) {
+    val colors = LocalChatColors.current
+    pages.forEach { page ->
         Text(
-            text = "[" + stringResource(R.string.process_collapsed_invalid) + "]",
+            text = page.url.ifBlank { page.title },
+            style = ProcessTextStyle,
+            color = colors.processText,
+        )
+    }
+}
+
+/** 展开后的查找详情：失败的那次页内查找的关键词。 */
+@Composable
+private fun TrashPatternsDetail(patterns: List<PatternRef>) {
+    val colors = LocalChatColors.current
+    patterns.forEach { pattern ->
+        Text(
+            text = pattern.pattern,
             style = ProcessTextStyle,
             color = colors.processText,
         )
