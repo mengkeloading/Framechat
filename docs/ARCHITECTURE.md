@@ -193,3 +193,13 @@ ui/ data/ db/ net/ 只做映射，逻辑不许再增长。
 | 5 | InjectMemory / ApplyProfile 拆出 | 各层可独立降级验证 |
 
 每步只搬一个用例。装包只在视觉 / 平台 / 模型能力变化时做。
+
+## 10. 隐私与安全（预留）
+
+> 详见 `FUTURE-UPGRADE.md` §1（双脑架构 / Local-Orchestrator）。当前 v1.x **不写码**，只在端口上预留。
+
+- 小模型负责**本地隐私过滤与路由**，确保大模型（云端）只接收脱敏后的意图与上下文：
+  预留 `Butler.sanitize(text): SanitizeResult`（默认空实现），A 侧在 `HookRunner.withBlocks` 组上下文前脱敏
+  （敏感词 → `[MASKED:TOKEN_i]` + 倒排映射），云端回复里的 `[MASKED:TOKEN_i]` 展示/落库前本地回填。
+- 与铁律一致：脱敏是新增一个**端口方法**，不打破“依赖由外向内”；本地不可用时回退 `SemanticButler` + 正则，
+  L0 链路不断。

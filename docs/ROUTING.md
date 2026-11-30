@@ -748,9 +748,14 @@ skill:intent mentioned=<0|1> matched=<0|1> names=<...>
 | P4 | 生成任务（后台串行、持久化、退避）+ 界面提示 | P3 | `index:*` 日志可分 |
 | P5 | 消费侧：向量改用卡片、文本用 `when` + `not_when` | P3、P4 | 断言 7、10 通过，基线对比成立 |
 | P6 | 两道自检 + `neighbors_stale` 惰性重建 | P4 | `card:collide` 日志 |
-| P7 | `remote` 管家（可选，模糊带外部判断） | P0 | `judge:src=` 日志，离线可退化 |
+| P7 | Local-Orchestrator 与脱敏管线（预留；`remote` 外部判断可选） | P0 | `Butler.sanitize` 预留接口 + `judge:src=` 日志，离线可退化 |
 
 `remote` 管家降为可选：卡片体系建好后，模糊带应当显著变窄；若实测仍宽，再引入外部判断。
+
+**P7 预留（详见 `FUTURE-UPGRADE.md` §1）**：在 `Butler` 接口上预留 `sanitize(text): SanitizeResult`（默认空实现、不脱敏），
+为未来“端侧本地小模型脱敏 + 云端大模型生成”的双模型架构做准备：A 侧在 `HookRunner.withBlocks` 组上下文前对 raw text
+脱敏（敏感词 → `[MASKED:TOKEN_i]` + 倒排映射），云端只见到脱敏后文本；回复里的 `[MASKED:TOKEN_i]` 在展示/落库前由本地回填。
+本地不可用时回退 `SemanticButler` + 正则脱敏，L0 链路不断。
 
 ---
 
