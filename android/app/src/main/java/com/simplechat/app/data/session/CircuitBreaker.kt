@@ -27,7 +27,10 @@ class CircuitBreaker(private val context: Context) {
     suspend fun isDegraded(conversationId: String): Boolean {
         val p = context.sessionDataStore.data.first()
         val state = stateOf(p, conversationId)
-        return state.isDegraded(System.currentTimeMillis())
+        val degraded = state.isDegraded(System.currentTimeMillis())
+        // 无条件观测（不 DEBUG 门控）：每轮 B 侧构造时能看到当前会话降级态
+        com.simplechat.app.log.UsageLog.record("circuit:state conv=" + conversationId + " degraded=" + degraded)
+        return degraded
     }
 
     /** 路由成功（hit）清零。 */

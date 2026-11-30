@@ -94,7 +94,7 @@ class HookRouter(
                 reason = route.reason,
                 routeModules = route.modules,
                 routeScore = mychat.framework.embedding.RouteLog.line(route),
-                bestScore = route.scores.values.maxOrNull(),
+                bestScore = if (selected.isNotEmpty()) route.scores.values.maxOrNull() else null,
                 prefixModule = prefix,
                 intent = intent,
                 intentText = intentText,

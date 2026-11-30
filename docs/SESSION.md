@@ -80,6 +80,8 @@ data class HookSession(
 
 **为什么不持久化 seq**：跨重启保持序号收益极低（日志本来就是按会话读），成本是每条消息加一列 + 迁移。先用内存，真有需要再升。
 
+**观测通道（真机测试别找错地方）**：每轮的 `turn=$turnId` 走 `Diagnostics.log("AGENT", …)`——**落 logcat，不落 `usage-*.log`**。所以拿 `usage-*.log` 做真机验证时看不到 `turn=`（会话 seq 递增/归零已由框架自测确定性覆盖）；要看它得 grep logcat 的 `AGENT` 行。usage log 里能直接看的是 `output:*` / `circuit:state` / `circuit:record` / `route:score` 这些 `UsageLog.record` 行。
+
 **与 B6"未记录"的关系（CC1）**——两件事不同层，别混：
 
 | 层 | 数据 | 是否落库 | 后果 |
