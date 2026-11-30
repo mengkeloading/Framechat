@@ -232,15 +232,15 @@ class TagMemoryService(
                         null
                     }
                 }
-                val now = System.currentTimeMillis()
-                (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != tagId }?.let { subId ->
-                    runCatching { links?.link(tagId, subId, now) }
-                        .onSuccess { log("sub:link main=" + tagId.take(8) + " sub=" + subId.take(8)) }
-                }
-                // 话题突变：切断对上一轮标签的继承链；同话题才记共现
-                if (tagId != null) {
-                    if (!plan.mutated) linkFromPrevious(tagId)
-                    lastTagId = tagId
+                tagId?.let { id ->
+                    val now = System.currentTimeMillis()
+                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != id }?.let { subId ->
+                        runCatching { links?.link(id, subId, now) }
+                            .onSuccess { log("sub:link main=" + id.take(8) + " sub=" + subId.take(8)) }
+                    }
+                    // 话题突变：切断对上一轮标签的继承链；同话题才记共现
+                    if (!plan.mutated) linkFromPrevious(id)
+                    lastTagId = id
                 }
                 lastInputVector = query
                 tagId

@@ -3540,8 +3540,8 @@ class ChatViewModel(
             ) {
                 // 清洗前置：死内容不进打标，只拿干净的 Input/Output 跑提取
                 val cleanOutput = com.simplechat.app.net.DeadContentPruner.prune(timeline)
-                    .filterNot { it.isTrash }
-                    .joinToString("\n") { block -> if (block is ReplyBlock.Text) block.text else "" }
+                    .filterIsInstance<ReplyBlock.Text>()
+                    .joinToString("\n") { it.text }
                     .trim()
                 val tagId = withContext(NonCancellable) {
                     memoryTurn?.tag(replyId, userMessageId, cleanOutput.ifEmpty { null })
