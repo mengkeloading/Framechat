@@ -231,6 +231,11 @@ data class UiMessage(
     val tagId: String? = null,
     /** debug 命令的回执：不参与「上一轮产物」。 */
     val receipt: Boolean = false,
+    /**
+     * content_kind：text = 普通文本；protocol_only = 正文空、只有过程块。
+     * 协议消息不进下一轮上下文，界面也不渲染正文区。
+     */
+    val contentKind: String = "text",
     /** 附件（图片 / 纯文本文件）。见 [com.simplechat.app.data.Attachment]。 */
     val attachments: List<com.simplechat.app.data.Attachment> = emptyList(),
     val reasoning: String? = null,
@@ -306,4 +311,8 @@ data class UiMessage(
      * 「正在思考」的尾巴模式上，看起来模型还在想。
      */
     val reasoningStreaming: Boolean get() = hasReasoning && streaming && !reasoningDone
+
+    companion object {
+        const val CONTENT_KIND_PROTOCOL_ONLY = "protocol_only"
+    }
 }

@@ -50,6 +50,8 @@ internal fun orderedOutgoingMessages(
          * 服务端直接回 `Empty input messages`。
          */
         .filter { it.content.isNotBlank() || it.attachments.isNotEmpty() }
+        // 协议消息（正文空、只有过程块）：过程不进下一轮上下文，与 receipt 同一条排除路径
+        .filter { it.contentKind != UiMessage.CONTENT_KIND_PROTOCOL_ONLY }
 
     val firstUser = filtered.indexOfFirst { it.role == MessageRole.USER }
     return when {

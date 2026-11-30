@@ -519,6 +519,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             imageGeneration = imageGeneration,
             imageRequest = imageRequest,
             receipt = receipt,
+            contentKind = contentKind,
         ).copy(versionGroup = versionGroup).withOffloadedImages()
         messages.upsert(entity)
         messages.activate(id, conversationId, parentId)
@@ -581,6 +582,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         imageGeneration: Boolean = false,
         imageRequest: ImageRequest? = null,
         receipt: Boolean = false,
+        contentKind: String = "text",
     ): String =
         addSibling(
             conversationId = conversationId,
@@ -593,6 +595,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             imageGeneration = imageGeneration,
             imageRequest = imageRequest,
             receipt = receipt,
+            contentKind = contentKind,
         ).id
 
     /** 流式 checkpoint。调用频率由 ViewModel 控制在 ~1.5s（§4.4）。 */
@@ -643,6 +646,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         cacheHitTokens: Int? = null,
         directImageRequest: ImageRequest? = null,
         originalContent: String? = null,
+        contentKind: String = "text",
     ) = messages.finish(
         id = id,
         content = content,
@@ -659,6 +663,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         cacheHitTokens = cacheHitTokens,
         directImageRequest = directImageRequest?.encode(),
         originalContent = originalContent,
+        contentKind = contentKind,
     )
 
     internal suspend fun attachGeneratedImage(messageId: String, bytes: ByteArray, markDone: Boolean = false): Attachment =

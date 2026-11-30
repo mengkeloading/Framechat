@@ -678,6 +678,7 @@
     <!-- ── Process panel ─────────────────────────────────────── -->
     <string name="process_collapse">Collapse</string>
     <string name="process_expand">Expand</string>
+    <string name="protocol_only_placeholder">Protocol-only message</string>
 
     <!-- ── Attachments ───────────────────────────────────────── -->
     <string name="attach_remove">Remove attachment</string>

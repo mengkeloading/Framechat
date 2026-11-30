@@ -1007,6 +1007,8 @@ fun AssistantBlock(
     } else {
         remember(timeline) { resolveCitationLinks(timeline.answer, timeline.sources) }
     }
+    /** 协议消息：正文区不渲染，过程块也没有时留占位。 */
+    val isProtocolOnly = message.contentKind == UiMessage.CONTENT_KIND_PROTOCOL_ONLY
 
     /*
      * ⚠️ 同样**不能用 `clip`** —— 见 `UserBubble` 上方与设计文档 §31。
@@ -1130,13 +1132,16 @@ fun AssistantBlock(
         val answerHighlight = LocalSearchHighlight.current.takeIf { reasoningSearchRequest == null }
         // Tool calls can leave a short preamble/process text before the final answer.
         // Fade the answer in only when it first becomes available; historical replies start visible.
-        val answerVisibility = remember(message.id) { MutableTransitionState(answer.isNotBlank()) }
-        answerVisibility.targetState = answer.isNotBlank()
+        val answerVisibility = remember(message.id) {
+            MutableTransitionState(answer.isNotBlank() || (isProtocolOnly && timeline == null))
+        }
+        answerVisibility.targetState = answer.isNotBlank() || (isProtocolOnly && timeline == null)
         AnimatedVisibility(
             visibleState = answerVisibility,
             enter = fadeIn(tween(220, easing = MotionEasing)),
             exit = fadeOut(tween(120, easing = MotionEasing)),
         ) {
+            if (answer.isNotBlank()) {
             SelectableText(selecting, selectionState) {
                 CompositionLocalProvider(LocalCitationClick provides onCitationClick, LocalSearchHighlight provides answerHighlight) {
                     if (answer.length > LARGE_MESSAGE_CHARS) {
@@ -1145,6 +1150,14 @@ fun AssistantBlock(
                         MarkdownWithMath(content = answer, streaming = message.streaming)
                     }
                 }
+            }
+            } else {
+                android.util.Log.w("SimpleChat/Output", "render_blank")
+                Text(
+                    text = stringResource(R.string.protocol_only_placeholder),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

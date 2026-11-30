@@ -692,6 +692,7 @@
     <!-- ── 过程面板（ProcessPanel.kt） ─────────────────────────── -->
     <string name="process_collapse">折叠</string>
     <string name="process_expand">展开</string>
+    <string name="protocol_only_placeholder">本条为协议消息</string>
 
     <!-- ── 附件（Attachments.kt） ─────────────────────────────── -->
     <string name="attach_remove">移除附件</string>

@@ -435,7 +435,8 @@ interface MessageDao {
             ttftMs = :ttftMs, tps = :tps, thinkingMs = :thinkingMs,
             timeline = :timeline, stopReason = :stopReason, imageRequest = COALESCE(:directImageRequest, imageRequest),
             tokens_in = :tokensIn, tokens_out = :tokensOut, tokens_cache_hit = :cacheHitTokens,
-            originalContent = COALESCE(:originalContent, originalContent)
+            originalContent = COALESCE(:originalContent, originalContent),
+            contentKind = :contentKind
         WHERE id = :id
         """,
     )
@@ -455,6 +456,7 @@ interface MessageDao {
         cacheHitTokens: Int?,
         directImageRequest: String? = null,
         originalContent: String? = null,
+        contentKind: String = "text",
     )
 
     /**

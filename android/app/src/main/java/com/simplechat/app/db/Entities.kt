@@ -164,6 +164,12 @@ data class MessageEntity(
      * 「角色卡已更新」毫无意义 —— 靠这个标记把它们排除在外面。
      */
     val receipt: Boolean = false,
+    /**
+     * content_kind：text = 普通文本回复；protocol_only = 正文为空、只有过程块。
+     *
+     * 协议消息不进下一轮上下文（与 receipt 同一条排除路径），界面也不渲染正文区。
+     */
+    val contentKind: String = "text",
     /** DONE | STREAMING | STOPPED | ERROR */
     val status: String = "DONE",
     val errorMessage: String? = null,

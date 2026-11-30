@@ -47,6 +47,7 @@ fun MessageEntity.toUi(): UiMessage = UiMessage(
     originalContent = originalContent,
     tagId = tagId,
     receipt = receipt,
+    contentKind = contentKind,
     attachments = Attachments.decode(attachments),
     reasoning = reasoning,
     reasoningSeconds = thinkingMs?.let { it / 1000 },
@@ -88,6 +89,7 @@ fun newMessageEntity(
     imageGeneration: Boolean = false,
     imageRequest: ImageRequest? = null,
     receipt: Boolean = false,
+    contentKind: String = "text",
     now: Long = System.currentTimeMillis(),
 ): MessageEntity = MessageEntity(
     id = id,
@@ -103,5 +105,6 @@ fun newMessageEntity(
     model = model,
     imageGeneration = imageGeneration,
     imageRequest = imageRequest?.encode(),
+    contentKind = contentKind,
     createdAt = now,
 )

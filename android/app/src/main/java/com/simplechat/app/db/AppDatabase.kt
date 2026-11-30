@@ -30,7 +30,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v9：附件可被多个会话引用（分叉后删除原会话不能丢图）
     // v10：消息记录 prompt 缓存命中量（用量与余额页按命中/未命中分别计价）
     // v22：新增 tag_links（标签共现，用于「相关内容」）
-    version = 25,
+    // v26：messages 增加 contentKind（协议消息标记：正文空、只有过程块）
+    version = 26,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -217,6 +218,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 协议消息标记：老数据一律 text（正文为空的协议消息当时还不存在）。 */
+        internal val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN contentKind TEXT NOT NULL DEFAULT 'text'")
+            }
+        }
+
         /** 标签的 mentions 列与归入计数；老标签没有这些数据，给默认值。 */
         internal val MIGRATION_23_24 = object : Migration(23, 24) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -365,6 +373,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_22_23,
                     MIGRATION_23_24,
                     MIGRATION_24_25,
+                    MIGRATION_25_26,
                 )
                 .build()
     }

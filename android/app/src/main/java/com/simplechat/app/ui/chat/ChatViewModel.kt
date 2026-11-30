@@ -1085,7 +1085,8 @@ class ChatViewModel(
                         intent = prepared.intent.orEmpty(),
                         // 命令回执不是「产物」：指过去只会让模型去改写「角色卡已更新」
                         lastArtifact = messages.lastOrNull {
-                            it.role == MessageRole.ASSISTANT && !it.receipt
+                            it.role == MessageRole.ASSISTANT && !it.receipt &&
+                                it.contentKind != UiMessage.CONTENT_KIND_PROTOCOL_ONLY
                         }?.content,
                         lastUserText = messages.dropLast(1)
                             .lastOrNull { it.role == MessageRole.USER }?.content,
@@ -3460,6 +3461,13 @@ class ChatViewModel(
 
             if (hideApplied) timeline = stripTimelineMarkers(timeline)
 
+            // 协议消息：正文空、只有过程块 —— 界面跳过正文区、不进下一轮上下文
+            val contentKind = if (displayText.isEmpty() && timeline.isNotEmpty()) {
+                UiMessage.CONTENT_KIND_PROTOCOL_ONLY
+            } else {
+                "text"
+            }
+
             if (BuildConfig.DEBUG) {
                 com.simplechat.app.log.UsageLog.record(
                     "patch:before id=" + replyId + " len=" +
@@ -3477,6 +3485,7 @@ class ChatViewModel(
                     tps = tps,
                     reasoningSeconds = thinkingMs?.let { thinkingSeconds(it) },
                     timeline = timeline,
+                    contentKind = contentKind,
                     stopReason = accumulator?.stopReason,
                     imageRequest = directImageRequest ?: it.imageRequest,
                 )
@@ -3511,6 +3520,7 @@ class ChatViewModel(
                             tokensOut = lastUsage?.completionTokens?.takeIf { it > 0 },
                             cacheHitTokens = lastUsage?.cacheHitTokens,
                             directImageRequest = directImageRequest,
+                            contentKind = contentKind,
                         )
                         repository.touchConversation(conversationId)
                     }
