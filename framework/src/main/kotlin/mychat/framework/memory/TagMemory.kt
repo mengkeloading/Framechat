@@ -125,15 +125,22 @@ object Tagger {
         return TagDecision.Create(newName, score)
     }
 
-    /** 新建标签名的统一入口：蒸馏优先，规则清洗兜底。 */
+    /**
+     * 新建标签名的防御性两级漏斗：
+     * 第一级纯代码规则（[TagNameSanitizer.extract]，永远先走、不碰模型）；
+     * 第二级模型行为蒸馏（[BehaviorDistiller]，仅第一级空手而归时）；
+     * 蒸馏失败/超时/格式错误 → 首句截断兜底。全部落空返回 null，调用方 Skip。
+     */
     private fun newTagName(text: String, distiller: BehaviorDistiller): String? {
+        val baseName = TagNameSanitizer.extract(text)
+        if (baseName != null) return TagNameSanitizer.fit(baseName)
         val distilled = distiller.distill(text)
             ?.map { it.trim() }
             ?.filter { it.isNotBlank() }
             ?.joinToString(" ")
             ?.takeIf { it.isNotBlank() }
         if (distilled != null) return TagNameSanitizer.fit(distilled)
-        return TagNameSanitizer.sanitize(text)
+        return TagNameSanitizer.fallback(text)
     }
 
     fun nameOf(text: String): String {

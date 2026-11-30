@@ -92,8 +92,9 @@ private fun taggingTests() {
     eq("tag: 否定句原因", "negative_statement", (neg as? TagDecision.Skip)?.reason)
     check(
         "tag: 普通短句照常建",
-        Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "帮我改一下") is TagDecision.Create
+        Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "帮我写个函数") is TagDecision.Create
     )
+    eq("tag: 提不出名词的短句 → no_info", "no_info", (Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "帮我改一下") as? TagDecision.Skip)?.reason)
     check(
         "tag: 长句里的否定照常建",
         Tagger.decide(
@@ -139,8 +140,8 @@ private fun taggingTests() {
     eq("tag: 两字输入 → no_info", "no_info", (noInfo("嗯嗯") as? TagDecision.Skip)?.reason)
 
     // 9. 名字截断：上限 15 字，超长留 14 字加省略号
-    val long = Tagger.decide(origin, emptyList(), "一二三四五六七八九十一二三四五六七八九十多余的")
-    eq("tag: 名字截到 15 字", 15, (long as? TagDecision.Create)?.name?.length)
+    eq("fit: 超长截到 15 字", 15, TagNameSanitizer.fit("一二三四五六七八九十多余的继续写").length)
+    eq("fit: 恰好 15 字不动", "一二三四五六七八九十X", TagNameSanitizer.fit("一二三四五六七八九十X"))
 
     // 10. 标签名清洗：用户整句不当标签名（真机日志暴露的膨胀 bug）
     val stink = Tagger.decide(origin, emptyList(), "我叫张三，我特别喜欢用 Kotlin 写安卓")
@@ -148,11 +149,15 @@ private fun taggingTests() {
     val stinkName = (stink as? TagDecision.Create)?.name
     check("tag: 标签名不是原句", stinkName != "我叫张三，我特别喜欢用 Kotlin 写安卓", stinkName.toString())
     check("tag: 标签名 ≤15 字", stinkName!!.length <= 15, stinkName)
-    check("tag: 标签名保留核心词", stinkName!!.contains("张三") && stinkName!!.contains("Kotlin"), stinkName)
+    check("tag: 标签名保留核心词", stinkName!!.contains("Kotlin"), stinkName)
     eq("tag: 纯语气词 → no_info", "no_info", (noInfo("啊哦呃咦呜吁") as? TagDecision.Skip)?.reason)
-    eq("sanitize: 整句 → 精简短词", "张三 Kotlin", TagNameSanitizer.sanitize("我叫张三，我特别喜欢用 Kotlin 写"))
-    eq("sanitize: 带后缀的整句", "张三 Kotlin 安卓", TagNameSanitizer.sanitize("我叫张三，我特别喜欢用 Kotlin 写安卓"))
-    eq("sanitize: 纯语气词 → null", null, TagNameSanitizer.sanitize("啊哦呃咦呜吁"))
+    // 两级漏斗：第一级纯代码规则优先，英文/代码词直接提取，不请求管家
+    eq("extract: 整句 → Kotlin（英文优先）", "Kotlin", TagNameSanitizer.extract("我叫张三，我特别喜欢用 Kotlin 写"))
+    eq("extract: 带后缀的整句 → 仍只取英文词", "Kotlin", TagNameSanitizer.extract("我叫张三，我特别喜欢用 Kotlin 写安卓"))
+    eq("extract: 我叫句式主语", "张三", TagNameSanitizer.extract("我叫张三"))
+    eq("extract: 使用句式主语", "数据库", TagNameSanitizer.extract("使用数据库"))
+    eq("extract: 复杂句无实体 → null", null, TagNameSanitizer.extract("嗯……这个那个怎么说呢"))
+    eq("tag: 复杂无实体句平稳回退 no_info", "no_info", (noInfo("嗯……这个那个怎么说呢啊") as? TagDecision.Skip)?.reason)
 }
 
 // ---------- mentions 与质心 ----------
