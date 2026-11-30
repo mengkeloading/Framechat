@@ -612,6 +612,9 @@ private fun MessageRow(
             }
         }
 
+        // B2：本条唯一的提示（输入侧 AttachmentsSkipped 挂用户、输出侧挂助手，role 决定哪侧）。null 不占位。
+        message.notice?.let { notice -> NoticeLine(notice) }
+
         if (showActions && actionable && !sharing && !isUser) {
             Spacer(Modifier.size(MessageGap))
             MessageActions(
@@ -631,6 +634,40 @@ private fun MessageRow(
     }
     }
     }
+}
+
+/**
+ * B2：消息气泡下方的小字提示（`OUTPUT.md` §4.2 / B2）。
+ * 字号 `labelSmall`、次要文本色（`onSurfaceVariant`）；文案由 [Notice] 类型映射到资源串，
+ * 无 Notice（上层已判 null）或映射为空则不渲染、不占位。
+ */
+@Composable
+private fun NoticeLine(notice: mychat.framework.entity.Notice) {
+    val text = when (notice) {
+        is mychat.framework.entity.Notice.FormatNotMet ->
+            stringResource(R.string.notice_format_not_met, notice.moduleName)
+        is mychat.framework.entity.Notice.RemediationFailed ->
+            stringResource(R.string.notice_remediation_failed)
+        is mychat.framework.entity.Notice.OutputDegraded ->
+            stringResource(R.string.notice_output_degraded)
+        is mychat.framework.entity.Notice.OutputFallback ->
+            stringResource(R.string.notice_output_fallback)
+        is mychat.framework.entity.Notice.AttachmentsSkipped -> when (notice.reason) {
+            mychat.framework.entity.Notice.AttachmentsSkipped.Reason.UNSUPPORTED ->
+                stringResource(R.string.attachments_skipped_unsupported, notice.count)
+            mychat.framework.entity.Notice.AttachmentsSkipped.Reason.UNREADABLE ->
+                stringResource(R.string.images_skipped_unreadable, notice.count)
+            mychat.framework.entity.Notice.AttachmentsSkipped.Reason.NO_VISION ->
+                stringResource(R.string.images_skipped_no_vision, notice.count)
+        }
+        is mychat.framework.entity.Notice.NoSendableMessages -> ""
+    }
+    if (text.isBlank()) return
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**

@@ -662,6 +662,11 @@
     <string name="explain_satisfied">met</string>
     <string name="explain_untrusted_suffix">(untrusted)</string>
     <string name="explain_no_detail">No decision details recorded for this message</string>
+    <!-- B2: small notice line under the bubble (OUTPUT.md §4.2; AttachmentsSkipped reuses attachments_skipped_*/images_skipped_*) -->
+    <string name="notice_format_not_met">%1$s: format requirements not fully met</string>
+    <string name="notice_remediation_failed">Couldn\'t tidy the format; showing the original answer</string>
+    <string name="notice_output_degraded">This session is using a safer processing mode</string>
+    <string name="notice_output_fallback">Original answer restored</string>
     <string name="msg_expand_all">Expand all</string>
     <string name="msg_variant_prev">Previous version</string>
     <string name="msg_variant_next">Next version</string>

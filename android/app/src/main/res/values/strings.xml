@@ -677,6 +677,11 @@
     <string name="explain_satisfied">满足</string>
     <string name="explain_untrusted_suffix">（未采信）</string>
     <string name="explain_no_detail">本消息未记录决策详情</string>
+    <!-- B2：气泡下方小字提示（OUTPUT.md §4.2；AttachmentsSkipped 复用上方 attachments_skipped_*/images_skipped_*） -->
+    <string name="notice_format_not_met">《%1$s》要求的格式未完全满足</string>
+    <string name="notice_remediation_failed">格式整理失败，已显示原始回答</string>
+    <string name="notice_output_degraded">当前会话采用更稳妥的处理方式</string>
+    <string name="notice_output_fallback">已恢复原始回答</string>
     <string name="msg_expand_all">展开全部</string>
     <string name="msg_variant_prev">上一个版本</string>
     <string name="msg_variant_next">下一个版本</string>

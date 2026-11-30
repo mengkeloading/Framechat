@@ -29,6 +29,8 @@ data class OutputReport(
     val usedDeclared: List<String> = emptyList(),
     /** 本轮因参数残缺而回传 `{"INVALID_JSON": raw}` 的工具调用（B0 工具契约）。 */
     val toolErrors: List<String> = emptyList(),
+    /** 输出侧唯一提示（`OUTPUT.md` §4.2，`NoticePriority.highestOutput` 取最高一条）；null = 不显示。 */
+    val notice: mychat.framework.entity.Notice? = null,
 ) {
     companion object {
         /** `usedSource` 的合法取值，从高到低。断言与 UI 共用这一份。 */
@@ -65,6 +67,7 @@ data class OutputReport(
             formatMissing: List<String> = emptyList(),
             usedDeclared: List<String> = emptyList(),
             usedSource: String? = null,
+            notice: Notice? = null,
         ): OutputReport = OutputReport(
             turnId = turnId,
             rewritten = rewritten,
@@ -75,6 +78,7 @@ data class OutputReport(
             formatMissing = formatMissing,
             usedDeclared = usedDeclared,
             toolErrors = toolErrors,
+            notice = notice,
         )
     }
 }

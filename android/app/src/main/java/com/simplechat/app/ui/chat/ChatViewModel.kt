@@ -3199,9 +3199,12 @@ class ChatViewModel(
             // 注意：此判据依赖「生图是当前唯一工具」这一事实。
             // 新增任何工具时必须同步扩展，否则钩子 B 会在工具轮次被误触发。
             val toolTurn = pendingImageTool || generatedImageAttached || imageToolFailed
-            // B6：OutputReport 在末尾统一构建（那时 inference/declared/formatMissing 都齐），这里只捕获改写位
+            // B6：OutputReport 在末尾统一构建（那时 inference/declared/formatMissing 都齐），这里只捕获各信号位
             var bRewritten = false
             var bFormatMissing: List<String> = emptyList()
+            var bFormatModule: String? = null
+            var bRemedyStatus: String? = null
+            var bFallback = false
             if (!toolTurn && status == MessageStatus.DONE && finalContent.isNotBlank() &&
                 stored.enabledModules.isNotEmpty()
             ) {
@@ -3247,6 +3250,8 @@ class ChatViewModel(
             }
             // 整条都被指令删光时回到原文：宁可多显示一行套话，也不要一条空回复
             val finalText = directiveResult.text.ifBlank { shownContent }
+            // B2：正文被 HIDE 删光且回落原文 → OutputFallback 候选
+            bFallback = directiveResult.text.isBlank()
 
             /*
              * 格式补救：声明了 format_marks 的模块，如果一个标记都没出现，
@@ -3298,6 +3303,9 @@ class ChatViewModel(
                         "ok", "replaced" -> emptyList()
                         else -> (check?.missing ?: emptyList())
                     }
+                    // B2：捕获补救状态与模块（供 OutputReport.notice：RemediationFailed / FormatNotMet）
+                    bRemedyStatus = remedy.status
+                    bFormatModule = missingId
                     // B1：格式未达标的线上单行汇总（OUTPUT.md §7）
                     com.simplechat.app.log.UsageLog.record(
                         "output:format id=" + replyId + " module=" + missingId +
@@ -3358,6 +3366,13 @@ class ChatViewModel(
                     if (pendingSelected.isNotEmpty()) mychat.framework.entity.OutputReport.SOURCE_ROUTE else null,
                 )
                 val toolErrors = toolErrorRaw?.let { listOf("""{"INVALID_JSON":$it}""") } ?: emptyList()
+                // B2：输出侧唯一提示——多候选取优先级最高一条（OUTPUT.md §4.2：Degraded>RemedyFail>NotMet>Fallback）
+                val outputNotice = mychat.framework.entity.NoticePriority.highestOutput(
+                    if (currentDegraded) mychat.framework.entity.Notice.OutputDegraded("circuit_open") else null,
+                    if (bRemedyStatus == "error") mychat.framework.entity.Notice.RemediationFailed(bRemedyStatus) else null,
+                    if (bFormatMissing.isNotEmpty()) mychat.framework.entity.Notice.FormatNotMet(bFormatModule ?: "") else null,
+                    if (bFallback) mychat.framework.entity.Notice.OutputFallback else null,
+                )
                 val outputReport = mychat.framework.entity.OutputReport.forTurn(
                     turnId = currentTurnId,
                     rewritten = bRewritten,
@@ -3368,8 +3383,11 @@ class ChatViewModel(
                     formatMissing = bFormatMissing,
                     usedDeclared = declared,
                     usedSource = usedSource,
+                    notice = outputNotice,
                 )
                 storeOutputReport(replyId, outputReport)
+                // B2：把输出侧唯一提示透传到这条助手消息（UI 在气泡下渲染；null 则不显示、不占位）
+                patch(replyId) { it.copy(notice = outputReport.notice) }
                 // B6：线上可观测（走 UsageLog，非 DEBUG）—— 按 OUTPUT.md §7 打 output:*
                 com.simplechat.app.log.UsageLog.record(
                     "output:rewrite id=" + replyId +

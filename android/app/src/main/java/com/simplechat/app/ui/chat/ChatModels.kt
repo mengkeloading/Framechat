@@ -284,6 +284,11 @@ data class UiMessage(
     val cacheHitTokens: Int? = null,
     val imageGeneration: Boolean = false,
     val imageRequest: com.simplechat.app.data.ImageRequest? = null,
+    /**
+     * 本条消息唯一的提示（`OUTPUT.md` §4.2 分侧）：用户消息挂输入侧（如附件跳过），
+     * 助手消息挂输出侧（`OutputReport.notice`）。null = 不显示。仅内存态，不落库。
+     */
+    val notice: mychat.framework.entity.Notice? = null,
 ) {
     val streaming: Boolean get() = status == MessageStatus.STREAMING
     internal val hasReasoning: Boolean get() = !reasoning.isNullOrBlank()

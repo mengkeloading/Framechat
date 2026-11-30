@@ -22,6 +22,8 @@ import mychat.framework.hook.ModuleManifest
 import mychat.framework.hook.ModulePackage
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.hook.UsageInference
+import mychat.framework.entity.Notice
+import mychat.framework.entity.NoticePriority
 import mychat.framework.json.parseJson
 import mychat.framework.session.CircuitBreakerState
 import kotlin.system.exitProcess
@@ -52,6 +54,7 @@ fun main() {
     hookSessionNewFieldTests()
     outputReportTests()
     circuitBreakerStateTests()
+    noticePriorityTests()
 
     println()
     println("PASS $passed / ${passed + failures.size}")
@@ -258,6 +261,25 @@ private fun outputReportTests() {
         OutputReport.strongest("bogus", "route"))
     eq("OutputReport: 全非法回落 none", OutputReport.SOURCE_NONE,
         OutputReport.strongest("bogus", null))
+}
+
+/**
+ * B2：输出侧 `Notice` 优先级（`OUTPUT.md` §4.2）。
+ * 同时发生 `FormatNotMet` 与 `RemediationFailed` 时，只留优先级更高的 `RemediationFailed`。
+ */
+private fun noticePriorityTests() {
+    val notMet = Notice.FormatNotMet("skill_code")
+    val failed = Notice.RemediationFailed("timeout")
+
+    eq("notice: FormatNotMet+RemediationFailed → RemediationFailed（更高）", failed,
+        NoticePriority.highestOutput(notMet, failed))
+    eq("notice: 全候选取最高 OutputDegraded", Notice.OutputDegraded("open"),
+        NoticePriority.highestOutput(Notice.OutputDegraded("open"), notMet, failed, Notice.OutputFallback))
+    eq("notice: 只有 FormatNotMet → FormatNotMet", notMet,
+        NoticePriority.highestOutput(notMet))
+    eq("notice: 无候选 → null", null, NoticePriority.highestOutput(null, null))
+    eq("notice: 输入侧不参与输出侧优先级", failed,
+        NoticePriority.highestOutput(Notice.AttachmentsSkipped(Notice.AttachmentsSkipped.Reason.UNSUPPORTED, 2), notMet, failed))
 }
 
 /**
