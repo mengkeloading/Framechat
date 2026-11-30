@@ -128,6 +128,25 @@ fun main() {
     // 4）OutputReport 记录了 tool_error 状态
     eq("tool_error: OutputReport.toolErrors 记了残缺参数", listOf(brokenArgs), r9.report.toolErrors)
 
+    // 场景 10：相似度取证——传入返回 0.8f 的假相似度，OutputReport 落 similarity 档
+    val simSim = Simulator(
+        modules = listOf(fakeModule()),
+        similarity = { _, _ -> 0.8f },
+    )
+    val r10 = simSim.runTurn(
+        "c10", "聊聊测试模块",
+        rounds = textRound,
+        selected = setOf("fake_module"),
+        activeHardModules = listOf("fake_module"),
+    )
+    eq("similarity: usedSource 落 similarity 档", "similarity", r10.report.usedSource)
+    check("similarity: usedScore ≈ 0.8", kotlin.math.abs((r10.report.usedScore ?: 0.0) - 0.8) < 1e-3, "actual=" + r10.report.usedScore)
+
+    // 场景 11：未注入相似度时回落 none
+    val r11 = Simulator(modules = listOf(fakeModule()))
+        .runTurn("c11", "x", textRound, activeHardModules = listOf("fake_module"))
+    eq("similarity: 无相似度则 usedSource=none", "none", r11.report.usedSource)
+
     println()
     println("PASS $passed / ${passed + failures.size}")
     if (failures.isNotEmpty()) {

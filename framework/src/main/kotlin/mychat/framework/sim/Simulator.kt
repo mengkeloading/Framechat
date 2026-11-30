@@ -10,6 +10,7 @@ import mychat.framework.hook.HookSession
 import mychat.framework.hook.JsExecutor
 import mychat.framework.hook.ModuleDispatcher
 import mychat.framework.hook.ModulePackage
+import mychat.framework.hook.UsageInference
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.session.CircuitBreakerState
 
@@ -26,6 +27,8 @@ class Simulator(
     private val ids: TurnIdGen = MemTurnIdGen(),
     /** 启用的模块（填内容时换成真模块）；空 = 不注入。 */
     private val modules: List<ModulePackage> = emptyList(),
+    /** B1：相似度取证（query, moduleText) -> score）；注入后 OutputReport 落 similarity 档。 */
+    private val similarity: ((String, String) -> Float)? = null,
 ) {
 
     /** 模块源：空模块时 `chain`/`selected` 都空 → 直通不注入。 */
@@ -63,9 +66,12 @@ class Simulator(
             turnId = turnId,
         )
         val turn = engine.runTurn(session, input, selected = selected)
-        val report = OutputReport(
+        // B1：相似度取证→ OutputReport；有分则落 similarity 档 + usedScore，否则回落 none
+        val inference = UsageInference(similarity).infer(activeHardModules, input)
+        val report = OutputReport.forTurn(
             turnId = turnId,
             rewritten = turn is TurnResult.Reply && turn.rewritten,
+            similarityScore = inference.similarity?.toDouble(),
             toolErrors = tools.invalidArgs,
         )
         return SimResult(

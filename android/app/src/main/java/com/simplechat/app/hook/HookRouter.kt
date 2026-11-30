@@ -45,6 +45,8 @@ class HookRouter(
         val skipRoute: Boolean = false,
         /** 路由分数（best/second/margin），供日志。 */
         val routeScore: String = "",
+        /** B1：各模块相似度里的最高分（原始 float），无路由时为 null；供 OutputReport 落 similarity 档。 */
+        val bestScore: Float? = null,
     )
 
     suspend fun prepare(enabled: Set<String>, query: String, butlerId: String?): Prepared {
@@ -92,6 +94,7 @@ class HookRouter(
                 reason = route.reason,
                 routeModules = route.modules,
                 routeScore = mychat.framework.embedding.RouteLog.line(route),
+                bestScore = route.scores.values.maxOrNull(),
                 prefixModule = prefix,
                 intent = intent,
                 intentText = intentText,

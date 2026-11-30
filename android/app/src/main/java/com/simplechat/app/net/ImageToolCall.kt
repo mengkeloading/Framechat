@@ -37,6 +37,15 @@ internal class ImageToolCall {
             "Invalid image generation tool arguments"
         }
     }
+
+    /**
+     * B1：参数 JSON 解析失败时的原始参数（非空且解析不出合法 invocation）。非 null 即本轮发生 tool 参数解析失败。
+     */
+    val parseFailureRaw: String? get() {
+        if (stopReason !in setOf("tool_calls", "tool_use") || index == null) return null
+        val raw = arguments.toString()
+        return if (raw.isNotBlank() && !invalid && parseImageToolInvocation(raw) == null) raw else null
+    }
 }
 
 internal fun parseImageToolInvocation(arguments: String): ImageToolInvocation? {

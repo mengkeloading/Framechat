@@ -210,6 +210,9 @@ class ChatViewModel(
     /** 本轮 A 阶段选中的模块，给 B 阶段做格式检查用。 */
     private var pendingSelected: Set<String> = emptySet()
 
+    /** B1：本轮路由最高相似度分（原始 float），B 侧落 OutputReport.usedScore/usedSource。 */
+    private var pendingRouteScore: Float? = null
+
     /**
      * 最近一轮钩子的调度轨迹。只写日志用，**故意不用 State** ——
      * 目前没有任何 Composable 读它，用 State 只会白白触发重组。
@@ -1020,6 +1023,7 @@ class ChatViewModel(
                 pendingHookExtra = null
                 pendingHookAText = null
                 pendingSelected = emptySet()
+                pendingRouteScore = null
                 var localReply: String? = null
                 var memoryTurn: mychat.framework.memory.MemoryTurn? = null
                 if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
@@ -1061,6 +1065,7 @@ class ChatViewModel(
                     }
                     val selected = prepared.selected
                     pendingSelected = selected
+                    pendingRouteScore = prepared.bestScore
                     if (BuildConfig.DEBUG) {
                         val selLine = "sel=prefix:" + (prepared.prefixModule != null) +
                             " route=" + prepared.routeModules +
@@ -2560,6 +2565,7 @@ class ChatViewModel(
             var imageToolFailed = false
             var imageCallHandled = false
             var agentTranscript: AgentTranscript? = null
+            var toolErrorRaw: String? = null
             var agentAttempt = 0
             var imageFallback: ImageRequest? = null
             var localAnswer: String? = null
@@ -3054,6 +3060,7 @@ class ChatViewModel(
                     }
                 }
                 if (imageToolEnabled && !textOnly && !imageCallHandled) {
+                    toolErrorRaw = imageTool.parseFailureRaw
                     if (failure == null && imageTool.endedWithoutCall) {
                         if (contextualEdit && explicitReference && editReferences.isEmpty()) {
                             localAnswer = Res.get(R.string.image_tool_reference_missing)
@@ -3217,16 +3224,29 @@ class ChatViewModel(
                     selected = pendingSelected,
                 )
                 if (hookB is HookBResult.Rewrite) shownContent = hookB.text
-                val outputReport = mychat.framework.entity.OutputReport(
+                val toolErrors = toolErrorRaw?.let { listOf("""{"INVALID_JSON":$it}""") } ?: emptyList()
+                val outputReport = mychat.framework.entity.OutputReport.forTurn(
                     turnId = currentTurnId,
                     rewritten = hookB is HookBResult.Rewrite,
+                    similarityScore = pendingRouteScore?.toDouble(),
+                    toolErrors = toolErrors,
                 )
                 storeOutputReport(replyId, outputReport)
-                if (BuildConfig.DEBUG) {
+                // B1：线上可观测（走 UsageLog，非 DEBUG）—— 按 OUTPUT.md §7 打 output:* 
+                com.simplechat.app.log.UsageLog.record(
+                    "output:rewrite id=" + replyId +
+                        " module=" + pendingSelected.firstOrNull() +
+                        " rewritten=" + outputReport.rewritten
+                )
+                com.simplechat.app.log.UsageLog.record(
+                    "output:used id=" + replyId +
+                        " source=" + outputReport.usedSource +
+                        (if (outputReport.usedScore != null) " score=" + outputReport.usedScore else "")
+                )
+                if (outputReport.toolErrors.isNotEmpty()) {
                     com.simplechat.app.log.UsageLog.record(
-                        "output:" + outputReport.usedSource +
-                            " rewritten=" + outputReport.rewritten +
-                            " turn=" + currentTurnId
+                        "output:tool_error id=" + replyId +
+                            " name=image raw_len=" + (toolErrorRaw?.length ?: 0)
                     )
                 }
                 recordHookTrace()
@@ -3294,6 +3314,11 @@ class ChatViewModel(
                         remedied?.let { buffer.toString() },
                         check
                     )
+                    // B1：格式未达标的线上单行汇总（OUTPUT.md §7）
+                    com.simplechat.app.log.UsageLog.record(
+                        "output:format id=" + replyId + " module=" + missingId +
+                            " status=" + remedy.status
+                    )
                     if (BuildConfig.DEBUG) {
                         com.simplechat.app.log.UsageLog.record(
                             "remediate:done " + missingId + " " + remedy.status
@@ -3323,7 +3348,7 @@ class ChatViewModel(
              */
             if (BuildConfig.DEBUG) {
                 val loaded = stored.enabledModules
-                val inference = mychat.framework.hook.UsageInference.infer(loaded)
+                val inference = mychat.framework.hook.UsageInference().infer(loaded)
                 val usedText = inference.used ?: "unknown"
                 val line = "loaded=" + loaded.joinToString(",") +
                     " used=" + usedText + " (inferred:" + inference.reason + ")"

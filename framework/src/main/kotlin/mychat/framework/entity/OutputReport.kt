@@ -49,5 +49,23 @@ data class OutputReport(
                 ?: present.firstOrNull { it == SOURCE_ROUTE }
                 ?: SOURCE_NONE
         }
+
+        /**
+         * B1：按相似度取证落 `usedSource`/`usedScore` 的构造入口。
+         * 只要有相似度得分就落 `similarity` 档（最高优先级）并填入分数；否则回落 `none`。
+         */
+        fun forTurn(
+            turnId: String?,
+            rewritten: Boolean,
+            similarityScore: Double? = null,
+            toolErrors: List<String> = emptyList(),
+        ): OutputReport = OutputReport(
+            turnId = turnId,
+            rewritten = rewritten,
+            usedInferred = similarityScore != null,
+            usedSource = strongest(if (similarityScore != null) SOURCE_SIMILARITY else null),
+            usedScore = similarityScore,
+            toolErrors = toolErrors,
+        )
     }
 }
