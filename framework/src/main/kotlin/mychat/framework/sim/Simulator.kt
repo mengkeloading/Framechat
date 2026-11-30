@@ -38,23 +38,24 @@ class Simulator(
         bridges = GatedHostBridge.factory(source, AuditLog(), { null }),
     )
 
-    /** 跑一条轮次。`lines` 是预置 SSE；`toolResults` 是各工具名的固定回包；
-     *  `selected`/`activeHardModules` 模拟 App 侧路由把哪些模块选进注入。 */
+    /** 跑一条轮次。`rounds` 是预置多轮流（每次 transport 调用取下一轮）；
+     *  `toolResults` 是各工具名的固定回包；`selected`/`activeHardModules` 模拟 App 侧路由。 */
     fun runTurn(
         conversationId: String,
         input: String,
-        lines: List<String>,
+        rounds: List<List<String>>,
         toolResults: Map<String, String> = emptyMap(),
         selected: Set<String> = emptySet(),
         activeHardModules: List<String> = emptyList(),
     ): SimResult {
         val turnId = ids.next(conversationId)
-        val transport = FakeTransport(lines)
+        val transport = FakeTransport(rounds)
+        val tools = FakeTools(toolResults)
         val engine = ChatEngine(
             dispatcher = dispatcher,
             builder = RequestBuilder(source),
             transport = transport,
-            tools = FakeTools(toolResults),
+            tools = tools,
         )
         val session = HookSession(
             id = conversationId,
@@ -72,6 +73,8 @@ class Simulator(
             circuit = CircuitBreakerState(),
             turnId = turnId,
             requestBody = transport.requestBody,
+            tools = tools,
+            invocations = transport.invocations,
         )
     }
 
@@ -88,4 +91,8 @@ data class SimResult(
     val turnId: String,
     /** 本轮发给传输层的请求体（JSON），A 侧注入的 system 提示词在里头，用于断言。 */
     val requestBody: String = "",
+    /** 工具执行记录（次数 / 参数），用于断言工具回环。 */
+    val tools: FakeTools? = null,
+    /** 传输层被调用的次数（工具回环的轮数）。 */
+    val invocations: Int = 0,
 )
