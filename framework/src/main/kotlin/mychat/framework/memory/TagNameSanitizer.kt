@@ -1,28 +1,28 @@
 package mychat.framework.memory
 
 /**
- * 标签名清洗：从整句里提取实体当标签名（纯代码规则，绝对不碰模型）。
+ * 标签名提取：纯规则、确定性、单级 —— 全程不碰模型。
  *
- * 真机日志暴露的问题：Tagger 直接拿整句当标签名，标签库迅速膨胀。
- * 按优先级提取实体：英文/代码词 → 特定句式主语 → 去虚词后的残余核心；
- * 提取不出走首句截断兜底，仍提不出则不建标签。
+ * 按优先级收集实体：英文/代码词 → 特定句式主语 → 去虚词后的残余核心 → 首句截断兜底。
+ * 整句全是语气词时没有话题，返回空。
  */
 object TagNameSanitizer {
 
     /** 标签名上限：手机一行读完，超了截到 [MAX_LENGTH] 字并加省略号。 */
     const val MAX_LENGTH = 15
 
-    /** 兜底：首句截断取前多少字。 */
+    /** 兜底：首句截断取前多少字（8-12 区间取中）。 */
     const val FALLBACK_LIMIT = 10
 
     /** 英文/代码词：Kotlin、v2.0、Node.js 这类实体，最高优先级。 */
     private val CODE_WORDS = Regex("[A-Za-z][A-Za-z0-9_+#.-]*")
 
-    /** 特定句式主语：我叫xxx / 我是xxx / 使用xxx（截到标点或句尾）。 */
+    /** 特定句式主语：我叫/我是/叫我/使用 后面 2-4 个中文字（截到标点或句尾）。 */
     private val SUBJECT_PATTERNS = listOf(
-        Regex("我叫(.+?)(?:[，。,.!！]|$)"),
-        Regex("我是(.+?)(?:[，。,.!！]|$)"),
-        Regex("使用(.+?)(?:[，。,.!！]|$)"),
+        Regex("我叫([\\u4e00-\\u9fa5]{2,4})(?:[，。,.!！]|$)"),
+        Regex("我是([\\u4e00-\\u9fa5]{2,4})(?:[，。,.!！]|$)"),
+        Regex("叫我([\\u4e00-\\u9fa5]{2,4})(?:[，。,.!！]|$)"),
+        Regex("使用([\\u4e00-\\u9fa5]{2,4})(?:[，。,.!！]|$)"),
     )
 
     /** 标点统一成空格。 */
@@ -30,36 +30,37 @@ object TagNameSanitizer {
 
     /** 虚词/代词/常见动词：逐个字符去掉，只留名词与实体。 */
     private val FILLER_CHARS =
-        "我你您他她它们叫特 别喜欢这那哪哪个么呢吧啊哦呃咦呜吁哈嗯呀喂噢诶喔把被给让用写做要看会能想要去来对跟和就都还也很太最更没没有什么怎么为什么因为所以但是然后其实现在一点一下一些是的了着帮"
+        "我你您他她它们叫特别喜欢这那哪个么呢吧啊哦呃咦呜吁哈嗯呀喂噢诶喔把被给让用写做要看会能想要去来对跟和就都还也很太最更没没有什么怎么为什么因为所以但是然后其实现在一点一下一些是的了着帮"
 
-    /** 整句语气词：全是这些字时没有话题，不建标签。 */
+    /** 整句语气词：全是这些字时没有话题，不提取。 */
     private val INTERJECTION_CHARS = "啊哦呃咦呜吁嗯哈呀喂噢诶喔"
 
     /**
-     * 第一级规则提取；提取不出明确实体返回 null（由调用方走首句截断兜底）。
+     * 全部规则命中的实体（按优先级、去重）；整句全是语气词时为空。
+     *
+     * 结构化规则（英文词、句式主语）命中后不再走残余核心 —— 那会把
+     * 已明确的实体重新搅成一句长文本。
      */
-    fun extract(text: String): String? {
+    fun extractAll(text: String): List<String> {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return null
-        // 1. 英文/代码词优先：明确的实体直接用，不去请求管家
-        val codeWords = CODE_WORDS.findAll(trimmed).map { it.value }.distinct()
-        if (codeWords.any()) return codeWords.joinToString(" ")
-        // 2. 特定句式的主语
-        SUBJECT_PATTERNS.firstNotNullOfOrNull { it.find(trimmed) }
-            ?.groupValues?.get(1)?.trim()
-            ?.takeIf { it.length >= MIN_CORE_LENGTH }
-            ?.let { return it }
-        // 3. 去语气词/虚词后的残余核心
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.all { it in INTERJECTION_CHARS }) return emptyList()
+        val names = buildList {
+            addAll(CODE_WORDS.findAll(trimmed).map { it.value }.distinct())
+            addAll(
+                SUBJECT_PATTERNS.flatMap { it.findAll(trimmed) }
+                    .map { it.groupValues[1] }.distinct()
+            )
+        }
+        if (names.isNotEmpty()) return names
         val core = junkOut(trimmed)
-        if (core.length >= MIN_CORE_LENGTH) return core
-        return null
+        if (core.length >= MIN_CORE_LENGTH) return listOf(core)
+        val fallback = junkOut(trimmed.take(FALLBACK_LIMIT))
+        return fallback.takeIf { it.length >= MIN_CORE_LENGTH }?.let { listOf(it) } ?: emptyList()
     }
 
-    /** 首句截断兜底：前 10 字去标点与语气词；提不出内容返回 null。 */
-    fun fallback(text: String): String? {
-        val core = junkOut(text.trim().take(FALLBACK_LIMIT))
-        return core.takeIf { it.isNotBlank() && it.length >= MIN_CORE_LENGTH }
-    }
+    /** 标签名：多实体时取优先级最高的那个；提不出返回 null。 */
+    fun extract(text: String): String? = extractAll(text).firstOrNull()?.let { fit(it) }
 
     /** 截断到 [MAX_LENGTH] 字：超长时留 14 字加省略号，总长仍不超上限。 */
     fun fit(name: String): String =

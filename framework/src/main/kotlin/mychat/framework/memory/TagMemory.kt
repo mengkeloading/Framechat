@@ -100,8 +100,8 @@ object Tagger {
             return TagDecision.Skip(0f, "no_info")
         }
 
-        // 新标签名：规则提取；整句提不出内容则不建
-        val newName = newTagName(text) ?: return TagDecision.Skip(0f, "no_info")
+        // 新标签名：纯规则提取；提不出内容则不建
+        val newName = TagNameSanitizer.extract(text) ?: return TagDecision.Skip(0f, "no_info")
 
         // 一个标签都没有：第一轮直接建。不比较、不判模糊 —— 没有可比的东西。
         if (tags.isEmpty()) {
@@ -118,17 +118,6 @@ object Tagger {
             return TagDecision.Create(newName, score, reason = "ambiguous_new")
         }
         return TagDecision.Create(newName, score)
-    }
-
-    /**
-     * 新建标签名的防御性漏斗：
-     * 纯代码规则提取（[TagNameSanitizer.extract]）；空手而归走首句截断兜底（[TagNameSanitizer.fallback]）。
-     * 全部落空返回 null，调用方 Skip。
-     */
-    private fun newTagName(text: String): String? {
-        val baseName = TagNameSanitizer.extract(text)
-        if (baseName != null) return TagNameSanitizer.fit(baseName)
-        return TagNameSanitizer.fallback(text)
     }
 
     private fun cosine(a: FloatArray, b: FloatArray): Float {
