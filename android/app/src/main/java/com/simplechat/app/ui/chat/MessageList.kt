@@ -366,7 +366,7 @@ fun MessageList(
                 },
                 onCopy = { onCopy(message) },
                 onRegenerate = { onRegenerate(message) },
-                onShowReport = if (message.role == MessageRole.ASSISTANT) { onShowReport(message) } else null,
+                onShowReport = if (message.role == MessageRole.ASSISTANT) ({ onShowReport(message) }) else null,
                 onContinue = { onContinue(message) },
                 onSpeak = { onSpeak(message) },
                 onEdit = { onEdit(message) },
