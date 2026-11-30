@@ -1,8 +1,11 @@
 package mychat.framework
 
 import mychat.framework.core.TurnResult
+import mychat.framework.json.JsonValue
+import mychat.framework.json.parseJson
 import mychat.framework.sim.Simulator
 import mychat.framework.sim.fakeModule
+import mychat.framework.sim.toolCallSse
 import kotlin.system.exitProcess
 
 private var passed = 0
@@ -106,6 +109,24 @@ fun main() {
     eq("truncated: rounds 计数 = 3（撞上 maxToolRounds）", 3, (r8.turn as? TurnResult.Truncated)?.rounds)
     eq("truncated: 传输层被调用 3 次", 3, r8.invocations)
     eq("truncated: 工具被调用 3 次", 3, r8.tools?.callCount)
+
+    // 场景 9：非法工具 JSON——残缺参数不崩、回传 {"INVALID_JSON": raw}、进下一轮、报告记录
+    val brokenArgs = "{\"partial\":\""
+    val r9 = sim.runTurn(
+        "c9", "工具参数残缺",
+        rounds = listOf(listOf(toolCallSse("test_tool", brokenArgs)), textRound[0]),
+        toolResults = toolResults,
+    )
+    // 2）不崩：正常进入下一轮并得到最终 Reply
+    check("tool_error: 残缺参数不崩、正常得到 Reply", r9.turn is TurnResult.Reply, "实际 ${r9.turn::class.simpleName}")
+    // 3）下一次请求含 role=tool 消息，内容为 {"INVALID_JSON": raw}
+    val toolMsg = parseJson(r9.requestBody)?.arr("messages")
+        ?.filterIsInstance<JsonValue.Obj>()?.firstOrNull { it.str("role") == "tool" }
+    check("tool_error: 下一轮请求出现 role=tool 消息", toolMsg != null)
+    check("tool_error: tool 消息含 INVALID_JSON 标记", toolMsg?.str("content")?.contains("INVALID_JSON") == true, "content=" + toolMsg?.str("content"))
+    check("tool_error: tool 消息回传了残缺原始参数", toolMsg?.str("content")?.contains(brokenArgs) == true, "content=" + toolMsg?.str("content"))
+    // 4）OutputReport 记录了 tool_error 状态
+    eq("tool_error: OutputReport.toolErrors 记了残缺参数", listOf(brokenArgs), r9.report.toolErrors)
 
     println()
     println("PASS $passed / ${passed + failures.size}")

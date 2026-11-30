@@ -66,6 +66,7 @@ class Simulator(
         val report = OutputReport(
             turnId = turnId,
             rewritten = turn is TurnResult.Reply && turn.rewritten,
+            toolErrors = tools.invalidArgs,
         )
         return SimResult(
             turn = turn,

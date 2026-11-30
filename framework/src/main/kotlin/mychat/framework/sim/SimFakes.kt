@@ -5,6 +5,8 @@ import mychat.framework.core.StreamOutcome
 import mychat.framework.core.ToolRunner
 import mychat.framework.hook.ModuleManifest
 import mychat.framework.hook.ModulePackage
+import mychat.framework.json.JsonValue
+import mychat.framework.json.parseJson
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -37,20 +39,55 @@ class FakeTransport(private val responses: List<List<String>>) : ChatTransport {
 
 /**
  * 按工具名返回固定 JSON；未登记的名字返回 `{"INVALID_JSON"}` 形态（B0 契约）。
- * 同时记录调用次数与参数，供断言工具回环。
+ * 记录调用次数与参数；**参数是残缺 JSON 时**（B0 契约）不崩、回传 `{"INVALID_JSON": raw}` 并记入 [invalidArgs]。
  */
 class FakeTools(private val results: Map<String, String> = emptyMap()) : ToolRunner {
     /** 一次工具调用（名字 + 原样参数）。 */
     data class Call(val name: String, val argsJson: String)
 
     private val callsLog = mutableListOf<Call>()
+    private val invalidLog = mutableListOf<String>()
     val callCount: Int get() = callsLog.size
     val calls: List<Call> get() = callsLog.toList()
 
+    /** 收到残缺 JSON 参数、被回传 `{"INVALID_JSON": raw}` 的调用（`raw` 为原样参数）。 */
+    val invalidArgs: List<String> get() = invalidLog.toList()
+
     override fun execute(name: String, argsJson: String): String {
         callsLog += Call(name, argsJson)
+        // B0 契约：模型给的 arguments 残缺（非空且解析不了）→ 不崩、回传标记
+        if (argsJson.isNotBlank() && parseJson(argsJson) == null) {
+            invalidLog += argsJson
+            return """{"INVALID_JSON":$argsJson}"""
+        }
         return results[name] ?: """{"INVALID_JSON":$argsJson}"""
     }
+}
+
+/**
+ * 造一条"模型要求调工具"的 SSE 行（OpenAI 形：`choices[0].delta.tool_calls[0].function`）。
+ * 用框架自己的 JSON 编码器拼，保证 `arguments` 里的残缺串被正确转义，SseParser 能原样切回。
+ */
+fun toolCallSse(name: String, rawArgs: String, callId: String = "c1"): String {
+    val payload = JsonValue.of(
+        "choices" to JsonValue.array(listOf(
+            JsonValue.of(
+                "delta" to JsonValue.of(
+                    "tool_calls" to JsonValue.array(listOf(
+                        JsonValue.of(
+                            "index" to JsonValue.Num(0.0),
+                            "id" to JsonValue.Str(callId),
+                            "function" to JsonValue.of(
+                                "name" to JsonValue.Str(name),
+                                "arguments" to JsonValue.Str(rawArgs),
+                            ),
+                        )
+                    )),
+                ),
+            )
+        )),
+    )
+    return "data: " + payload.encode()
 }
 
 /**

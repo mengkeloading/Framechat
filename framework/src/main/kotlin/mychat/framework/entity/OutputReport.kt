@@ -25,6 +25,11 @@ data class OutputReport(
     val usedSource: String = "none",
     /** 对应 `usedSource` 的分数（如相似度分值）；无则 null。B0 恒 null。 */
     val usedScore: Double? = null,
+    /**
+     * 本轮因参数残缺而回传 `{"INVALID_JSON": raw}` 的工具调用（`raw` 为原样参数）。
+     * 非空即该轮发生过 `output:tool_error`（B0 工具契约）。
+     */
+    val toolErrors: List<String> = emptyList(),
 ) {
     companion object {
         /** `usedSource` 的合法取值，从高到低。断言与 UI 共用这一份。 */
