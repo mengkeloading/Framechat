@@ -1149,8 +1149,9 @@ fun AssistantBlock(
         }
 
         /*
-         * 补救过就把原回答折叠在下面，默认收起。
-         * 直接替换会让人以为"回答突然变了"——原样保留才有对照。
+         * UI 铁律：处理结果在显示区，模型原信息在折叠区兜底。
+         * 补救过（场景 1）或 B 侧删减过正文（场景 2）时，正文下方出现折叠按钮：
+         * 默认「折叠」，点击变「展开」并显示原文对照。
          */
         val originalAnswer = message.originalContent
         if (!originalAnswer.isNullOrBlank()) {
@@ -1158,8 +1159,7 @@ fun AssistantBlock(
             Spacer(Modifier.size(8.dp))
             Text(
                 text = stringResource(
-                    if (showOriginal) R.string.remediation_original_hide
-                    else R.string.remediation_original_show
+                    if (showOriginal) R.string.process_expand else R.string.process_collapse
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = LocalChatColors.current.processText,

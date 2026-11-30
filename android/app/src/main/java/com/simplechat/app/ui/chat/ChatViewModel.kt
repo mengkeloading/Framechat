@@ -3436,6 +3436,14 @@ class ChatViewModel(
              */
             if (remediedAnswer != null) timeline = rewriteTimelineAnswer(timeline, remediedAnswer)
 
+            val originalForCollapse = when {
+                remediedAnswer != null -> finalText
+                bRewritten || directiveResult.log.any {
+                    it.name == "HIDE" && it.status == "applied"
+                } -> finalContent
+                else -> null
+            }
+
             if (BuildConfig.DEBUG) {
                 com.simplechat.app.log.UsageLog.record(
                     "patch:before id=" + replyId + " len=" +
@@ -3445,7 +3453,7 @@ class ChatViewModel(
             patch(replyId) {
                 it.copy(
                     content = finalAnswer,
-                    originalContent = remediedAnswer?.let { finalText },
+                    originalContent = originalForCollapse,
                     reasoning = finalReasoning.ifEmpty { null },
                     status = status,
                     errorMessage = failure,
@@ -3474,7 +3482,7 @@ class ChatViewModel(
                         repository.finishMessage(
                             id = replyId,
                             content = finalAnswer,
-                            originalContent = remediedAnswer?.let { finalText },
+                            originalContent = originalForCollapse,
                             reasoning = finalReasoning,
                             status = status,
                             errorMessage = failure,
