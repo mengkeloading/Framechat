@@ -34,7 +34,6 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.hook.HookRouter
 import mychat.framework.directive.DirectiveEngine
-import mychat.framework.directive.DirectiveTrace
 import mychat.framework.hook.HookAResult
 import mychat.framework.hook.HookBResult
 import mychat.framework.hook.HookRunner
@@ -3448,9 +3447,9 @@ class ChatViewModel(
                     collapseText = finalText
                 }
                 hideApplied -> {
-                    // 场景 2：显示区 = 模型原信息（去标记），折叠区 = 框架删减掉的内容
+                    // 场景 2：显示区 = 模型未被删减的原话（含废话），折叠区 = HIDE 处理后的精简文本
                     displayText = stripFrameworkMarkers(finalContent)
-                    collapseText = hideRemovedText(finalContent, directiveResult.log)
+                    collapseText = finalText
                 }
                 else -> {
                     // 场景 3：没动过正文，不存折叠文本
@@ -3882,21 +3881,7 @@ private val FrameworkMarkerPattern = Regex("\\[\\![^\\]]*\\]\\]")
 private fun stripFrameworkMarkers(text: String): String =
     if (!text.contains("[[!")) text else FrameworkMarkerPattern.replace(text, "")
 
-/** 场景 2 的折叠区文本：HIDE 删减掉的内容（嵌套只取最外层，避免重复）。 */
-private fun hideRemovedText(raw: String, traces: List<DirectiveTrace>): String {
-    val applied = traces
-        .filter { it.name == "HIDE" && it.status == "applied" && it.range != null }
-        .map { it.range!! }
-    val outermost = applied.filterNot { inner ->
-        applied.any { outer -> outer !== inner && outer.first <= inner.first && inner.last <= outer.last }
-    }
-    return outermost
-        .map { raw.substring(it.first + 9, it.last - 9).trim() }
-        .filter { it.isNotBlank() }
-        .joinToString("\n\n")
-}
-
-/** 场景 2：时间线正文块去掉框架标记、保留内容（显示区 = 模型原信息）。 */
+/** 场景 2：时间线正文块去掉框架标记、保留内容（显示区 = 模型未被删减的原话）。 */
 private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
     blocks.map { block ->
         if (block is ReplyBlock.Text && block.text.contains("[[!")) {

@@ -59,7 +59,7 @@ sealed interface TimelineStep {
         val queries: List<String>,
         val sources: List<SourceRef>,
         val status: ToolStatus,
-        /** §14：由 `DeadContentPruner` 判定的死内容（失败且无产物），默认折叠。 */
+        /** §14：由 `DeadContentPruner` 判定的死内容（失败且无产物）；UI 渲染时过滤，不显示。 */
         val isTrash: Boolean = false,
     ) : TimelineStep
 
@@ -207,7 +207,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                 flushThinking()
                 val result = resultFor(block, results)
                 val status = statusOf(result, streaming)
-                // §14：结果块被 DeadContentPruner 判成 trash（失败且无产物）→ 该步默认折叠
+                // §14：结果块被 DeadContentPruner 判成 trash（失败且无产物）→ UI 渲染时过滤
                 val trash = when (result) {
                     is ReplyBlock.SearchResult -> result.isTrash
                     is ReplyBlock.FetchResult -> result.isTrash
