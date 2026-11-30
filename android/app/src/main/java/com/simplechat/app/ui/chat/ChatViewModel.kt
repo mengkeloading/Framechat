@@ -47,6 +47,7 @@ import com.simplechat.app.data.cleanGeneratedTitle
 import com.simplechat.app.data.createLatestReminder
 import com.simplechat.app.data.derivedTitle
 import com.simplechat.app.data.titleSystemPrompt
+import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.net.ChatApi
