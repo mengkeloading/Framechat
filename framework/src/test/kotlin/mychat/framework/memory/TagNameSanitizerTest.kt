@@ -93,15 +93,15 @@ private fun fitTests() {
     eq("extract 同样截断", "KotlinCoroutin…", TagNameSanitizer.extract("KotlinCoroutinesFlowCollector"))
 }
 
-/** decide 集成：只传原文本；null 直接 Skip。 */
+/** plan 集成：只传原文本；null 直接 Skip。 */
 private fun decideIntegrationTests() {
-    println("== decide 集成")
+    println("== plan 集成")
     val origin = floatArrayOf(1f, 0f)
-    val skip = Tagger.decide(origin, emptyList(), "啊哦呃")
+    val skip = Tagger.plan("啊哦呃", "", origin, null, null, emptyList()).main
     check("纯语气词 → Skip", skip is TagDecision.Skip, skip.toString())
-    val create = Tagger.decide(origin, emptyList(), "我叫张三")
+    val create = Tagger.plan("我叫张三", "", origin, null, null, emptyList()).main
     check("句式主语 → Create", create is TagDecision.Create, create.toString())
     eq("Create 的名字是实体", "张三", (create as TagDecision.Create).name)
-    val skipNoInfo = Tagger.decide(origin, emptyList(), "谢谢")
+    val skipNoInfo = Tagger.plan("谢谢", "", origin, null, null, emptyList()).main
     check("寒暄 → Skip", skipNoInfo is TagDecision.Skip, skipNoInfo.toString())
 }

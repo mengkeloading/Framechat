@@ -3538,7 +3538,14 @@ class ChatViewModel(
                 conversationId == currentConversationId &&
                 stored.memoryEnabled && tagMemory != null
             ) {
-                val tagId = withContext(NonCancellable) { memoryTurn?.tag(replyId, userMessageId) }
+                // 清洗前置：死内容不进打标，只拿干净的 Input/Output 跑提取
+                val cleanOutput = com.simplechat.app.net.DeadContentPruner.prune(timeline)
+                    .filterNot { it.isTrash }
+                    .joinToString("\n") { block -> if (block is ReplyBlock.Text) block.text else "" }
+                    .trim()
+                val tagId = withContext(NonCancellable) {
+                    memoryTurn?.tag(replyId, userMessageId, cleanOutput.ifEmpty { null })
+                }
                 /*
                  * 打标只写了库，内存里那两条还是 null —— 下一轮的负反馈要靠
                  * prevTagIdOf(messages) 取值，不同步就永远是 null。

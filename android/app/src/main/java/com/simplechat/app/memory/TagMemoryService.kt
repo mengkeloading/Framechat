@@ -9,9 +9,11 @@ import mychat.framework.memory.MemoryStore
 import mychat.framework.memory.MemoryTurn
 import mychat.framework.memory.Recall
 import mychat.framework.memory.TagDecision
+import mychat.framework.memory.TagPlan
 import mychat.framework.memory.TagRecord
 import mychat.framework.memory.TagStrength
 import mychat.framework.memory.Tagger
+import mychat.framework.memory.SubDecision
 import java.nio.ByteBuffer
 import java.util.UUID
 
@@ -135,8 +137,11 @@ class TagMemoryService(
             null
         }
 
-        /** 上一条打上的标签：用来记「这轮话题是从哪个转过来的」。 */
+        /** 上一轮打上的标签：用来记「这轮话题是从哪个转过来的」。 */
         private var lastTagId: String? = null
+
+        /** 上一轮 Input 的向量（VM 暂存）：突变检测用，下一轮打标时消费。 */
+        private var lastInputVector: FloatArray? = null
 
         /** 本轮标签与上一轮不同 → 记一次共现。 */
         private suspend fun linkFromPrevious(tagId: String) {
@@ -183,40 +188,42 @@ class TagMemoryService(
         }
 
         /** 打标：与检索用同一份快照，新建的标签本轮不参与召回。 */
-        /** @return 打上的标签 id；没打上（模糊/超限/出错）返回 null。 */
-        override suspend fun tag(messageId: String, userMessageId: String?): String? {
+        /** @return 打上的标签 id；没打上（跳过/超限/出错）返回 null。 */
+        override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): String? {
             return runCatching {
-                when (val decision = Tagger.decide(query, snapshot, text)) {
+                val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
+                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
+                val tagId = when (plan.main) {
                     is TagDecision.Assign -> {
-                        tags.setMessageTag(messageId, decision.tagId)
-                        userMessageId?.let { tags.setMessageTag(it, decision.tagId) }
-                        log("tag:assign id=" + decision.tagId + " score=" + fmt(decision.score))
-                        moveCentroid(decision.tagId, query)
-                        rememberRecent(decision.tagId, userMessageId ?: messageId, text)
-                        decision.tagId
+                        tags.setMessageTag(messageId, plan.main.tagId)
+                        userMessageId?.let { tags.setMessageTag(it, plan.main.tagId) }
+                        log("tag:assign id=" + plan.main.tagId + " score=" + fmt(plan.main.score))
+                        moveCentroid(plan.main.tagId, query)
+                        rememberRecent(plan.main.tagId, userMessageId ?: messageId, text)
+                        plan.main.tagId
                     }
                     is TagDecision.Create -> {
                         val id = UUID.randomUUID().toString()
                         val now = System.currentTimeMillis()
-                        tags.insert(TagEntity(id, decision.name, null, encode(query), now, now))
+                        tags.insert(TagEntity(id, plan.main.name, null, encode(query), now, now))
                         rememberRecent(id, userMessageId ?: messageId, text)
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
-                        val score = if (decision.reason == "first") {
+                        val score = if (plan.main.reason == "first") {
                             "none"
                         } else {
-                            fmt(decision.score)
+                            fmt(plan.main.score)
                         }
                         log(
-                            "tag:new name=\"" + decision.name + "\" score=" + score +
+                            "tag:new name=\"" + plan.main.name + "\" score=" + score +
                                 " total=" + (snapshot.size + 1) +
-                                (decision.reason?.let { " reason=" + it } ?: "")
+                                (plan.main.reason?.let { " reason=" + it } ?: "")
                         )
                         id
                     }
                     is TagDecision.Skip -> {
                         tags.setMessageTag(messageId, null)
-                        log("tag:skip score=" + fmt(decision.score) + " reason=" + decision.reason)
+                        log("tag:skip score=" + fmt(plan.main.score) + " reason=" + plan.main.reason)
                         null
                     }
                     is TagDecision.LimitReached -> {
@@ -225,11 +232,21 @@ class TagMemoryService(
                         null
                     }
                 }
+                val now = System.currentTimeMillis()
+                (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != tagId }?.let { subId ->
+                    runCatching { links?.link(tagId, subId, now) }
+                        .onSuccess { log("sub:link main=" + tagId.take(8) + " sub=" + subId.take(8)) }
+                }
+                // 话题突变：切断对上一轮标签的继承链；同话题才记共现
+                if (tagId != null) {
+                    if (!plan.mutated) linkFromPrevious(tagId)
+                    lastTagId = tagId
+                }
+                lastInputVector = query
+                tagId
             }.onFailure { error ->
                 log("tag:error " + error.javaClass.simpleName)
-            }.getOrNull()?.also { id ->
-                runCatching { linkFromPrevious(id) }
-            }
+            }.getOrNull()
         }
     }
 

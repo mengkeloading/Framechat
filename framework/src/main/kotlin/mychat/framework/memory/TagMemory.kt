@@ -54,19 +54,33 @@ sealed interface TagDecision {
     data class LimitReached(val score: Float) : TagDecision
 }
 
+/** 副标签判定：不关联 / 关联到某个现有标签（tag_links）。 */
+sealed interface SubDecision {
+    data object None : SubDecision
+
+    data class Link(val tagId: String) : SubDecision
+}
+
+/** 一轮的打标计划：主标签决策 + 副标签关联 + 是否话题突变。 */
+data class TagPlan(
+    val main: TagDecision,
+    val sub: SubDecision,
+    val mutated: Boolean,
+)
+
 object Tagger {
 
-    /**
-     * 归入已有标签的门槛。
-     *
-     * 和 [Recall.MIN]（0.68）只差 0.03：归入的相近消息，召回时基本也够得着。
-     * 归类错了用户看不见，只是这条消息
-     * 挂在别的标签下面；召回门槛高才能保证塞进上下文的东西确实相关。
-     */
-    const val ASSIGN_MIN = 0.65f
+    /** 严进：主候选与现有标签最高余弦达到它才合并，否则新建。 */
+    const val MAIN_MERGE_MIN = 0.80f
 
-    /** 低于它才新建；中间是"说不准"。 */
-    const val NEW_MAX = 0.40f
+    /** 宽出：副候选与主标签向量超过它 → 副候选并入主标签话题，不产生关联。 */
+    const val SUB_MAIN_MIN = 0.50f
+
+    /** 宽出：副候选与某个现有标签超过它 → 主标签与之建立 tag_links。 */
+    const val SUB_EXISTING_MIN = 0.60f
+
+    /** 突变：本轮 Input 与上一轮 Input 余弦低于它 → 切断对上一轮标签的继承。 */
+    const val MUTATE_MIN = 0.45f
 
     /** 上限：标签表膨胀会让每轮多算 N 次余弦。 */
     const val MAX_TAGS = 200
@@ -80,44 +94,82 @@ object Tagger {
     /** 比这还短的输入不可能是一个话题。 */
     const val NO_INFO_MAX_LENGTH = 2
 
-    fun decide(
+    /**
+     * 打标计划（纯函数）：清洗后的 Input/Output 文本 + 本轮 Input 向量 +
+     * Output 向量 + 上一轮 Input 向量（VM 暂存，无上一轮传 null）+ 标签快照。
+     *
+     * - 突变检测：与上一轮 Input 余弦 < [MUTATE_MIN] → 话题突变，
+     *   调用方须切断对上一轮标签的继承（不建继承链）。
+     * - 主标签（严进）：Input 提取出 mainCandidate 才判；最高余弦
+     *   >= [MAIN_MERGE_MIN] 合并，否则新建；mainCandidate 为空则跳过。
+     * - 副标签（宽出）：Output 提取出 subCandidate 才判；与主标签向量
+     *   > [SUB_MAIN_MIN] 视为并入主标签（不关联）；否则与某个现有标签
+     *   > [SUB_EXISTING_MIN] 则关联（tag_links）。
+     * - 一轮至多 1 主 + 1 副，多余的在这一层就不存在。
+     */
+    fun plan(
+        inputText: String,
+        outputText: String,
         query: FloatArray,
+        subQuery: FloatArray?,
+        prevInput: FloatArray?,
         tags: List<TagRecord>,
-        text: String,
-        assignMin: Float = ASSIGN_MIN,
-        newMax: Float = NEW_MAX,
+        mainMergeMin: Float = MAIN_MERGE_MIN,
+        subMainMin: Float = SUB_MAIN_MIN,
+        subExistingMin: Float = SUB_EXISTING_MIN,
+        mutateMin: Float = MUTATE_MIN,
         maxTags: Int = MAX_TAGS,
-    ): TagDecision {
-        // "不对，不是这个"是对上一轮的纠正，不是新话题：短句否定一律不建标签，
-        // 否则每纠正一次就多一个叫"不对"的标签。
-        if (text.trim().length <= NEGATIVE_MAX_LENGTH && MemoryFeedback.isNegative(text)) {
-            return TagDecision.Skip(0f, "negative_statement")
+    ): TagPlan {
+        val mutated = prevInput != null && cosine(query, prevInput) < mutateMin
+
+        // "不对，不是这个"是对上一轮的纠正，不是新话题：短句否定一律不建标签
+        if (inputText.trim().length <= NEGATIVE_MAX_LENGTH && MemoryFeedback.isNegative(inputText)) {
+            return TagPlan(TagDecision.Skip(0f, "negative_statement"), SubDecision.None, mutated)
         }
 
         // 寒暄与超短句：没有话题可言，建出来就是噪音
-        val trimmed = text.trim()
+        val trimmed = inputText.trim()
         if (trimmed.length <= NO_INFO_MAX_LENGTH || NO_INFO_WORDS.any { trimmed == it }) {
-            return TagDecision.Skip(0f, "no_info")
+            return TagPlan(TagDecision.Skip(0f, "no_info"), SubDecision.None, mutated)
         }
 
-        // 新标签名：纯规则提取；提不出内容则不建
-        val newName = TagNameSanitizer.extract(text) ?: return TagDecision.Skip(0f, "no_info")
-
-        // 一个标签都没有：第一轮直接建。不比较、不判模糊 —— 没有可比的东西。
-        if (tags.isEmpty()) {
-            return TagDecision.Create(newName, 0f, reason = "first")
-        }
+        val mainName = TagNameSanitizer.extract(inputText)
         val best = tags.maxByOrNull { cosine(query, it.vector) }
-            ?: return TagDecision.Create(newName, 0f, reason = "first")
-        val score = cosine(query, best.vector)
-        if (score >= assignMin) return TagDecision.Assign(best.id, score)
-        // 不够像就不能算"属于已有话题"：模糊时建新标签，而不是丢掉这一轮。
-        // 丢掉会让"帮我写个故事"这种跟哪个话题都只有 0.46 相似的输入永远进不了记忆。
-        if (tags.size >= maxTags) return TagDecision.LimitReached(score)
-        if (score >= newMax) {
-            return TagDecision.Create(newName, score, reason = "ambiguous_new")
+        val main = when {
+            mainName == null -> TagDecision.Skip(0f, "no_info")
+            best != null && cosine(query, best.vector) >= mainMergeMin ->
+                TagDecision.Assign(best.id, cosine(query, best.vector))
+            tags.size >= maxTags -> TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)
+            else -> TagDecision.Create(mainName, best?.let { cosine(query, it.vector) } ?: 0f, reason = if (tags.isEmpty()) "first" else null)
         }
-        return TagDecision.Create(newName, score)
+
+        val sub = planSub(outputText, subQuery, main, best, query, tags, subMainMin, subExistingMin)
+        return TagPlan(main, sub, mutated)
+    }
+
+    /** 副标签判定；见 [plan] 的宽出规则。 */
+    private fun planSub(
+        outputText: String,
+        subQuery: FloatArray?,
+        main: TagDecision,
+        best: TagRecord?,
+        query: FloatArray,
+        tags: List<TagRecord>,
+        subMainMin: Float,
+        subExistingMin: Float,
+    ): SubDecision {
+        if (TagNameSanitizer.extract(outputText) == null || subQuery == null) return SubDecision.None
+        // 主标签没打上（寒暄/否定）：这一轮没有话题，副标签不单独存在
+        if (main is TagDecision.Skip) return SubDecision.None
+        // 主标签向量：归入时取目标标签，新建时就是本轮输入向量
+        val mainVec = (main as? TagDecision.Assign)?.let { best?.vector } ?: query
+        if (cosine(subQuery, mainVec) > subMainMin) return SubDecision.None
+        val other = tags.maxByOrNull { cosine(subQuery, it.vector) }
+        val mainId = (main as? TagDecision.Assign)?.tagId
+        if (other != null && other.id != mainId && cosine(subQuery, other.vector) > subExistingMin) {
+            return SubDecision.Link(other.id)
+        }
+        return SubDecision.None
     }
 
     private fun cosine(a: FloatArray, b: FloatArray): Float {
@@ -166,10 +218,8 @@ object Recall {
      * 真实相关的同话题句子一般在 0.65~0.8，所以门槛定在 0.68：
      * **宁可少注入，不可错注入。**
      *
-     * ⚠️ 与 [Tagger.ASSIGN_MIN]（0.55）之间是刻意留的空档：0.55~0.68 的消息
-     * 会归入已有标签，但下一次不会被召回。归入对用户无感（只是归类），
-     * 召回却要把内容塞进模型上下文，错召回比漏召回伤得多。
-     * 别为了"归入就能召回"把这里降到 0.55。
+     * ⚠️ 归入门槛是 [Tagger.MAIN_MERGE_MIN]（0.80）：能归入的消息必然够召回，
+     * 不再有"归了却不召回"的空档 —— 错召回比漏召回伤得多，宁可新建也不勉强归入。
      */
     const val MIN = 0.68f
 

@@ -1555,31 +1555,31 @@ private fun profileTests() {
             id = "t", name = "旧话题",
             vector = floatArrayOf(cos, kotlin.math.sqrt(1f - cos * cos)),
         )
-        fun assigned(cos: Float) = mychat.framework.memory.Tagger.decide(
-            base, listOf(tagAt(cos)), "帮我写个函数",
-        ) is mychat.framework.memory.TagDecision.Assign
+        fun assigned(cos: Float) = mychat.framework.memory.Tagger.plan(
+            "帮我写个函数", "", base, null, null, listOf(tagAt(cos)),
+        ).main is mychat.framework.memory.TagDecision.Assign
 
         check("assign: 1.0 归入", assigned(1f))
-        check("assign: 0.60 不归入", !assigned(0.60f))
-        check("assign: 0.68 归入", assigned(0.68f))
-        eq("assign: 阈值常量", 0.65f, mychat.framework.memory.Tagger.ASSIGN_MIN)
+        check("assign: 0.68 不归入", !assigned(0.68f))
+        check("assign: 0.80 归入", assigned(0.80f))
+        eq("assign: 阈值常量", 0.80f, mychat.framework.memory.Tagger.MAIN_MERGE_MIN)
     }
 
     // ---- 短句不建标签 ----
     run {
         val v = floatArrayOf(1f, 0f)
         fun skipReason(text: String): String? = (
-            mychat.framework.memory.Tagger.decide(
-                v, listOf(mychat.framework.memory.TagRecord("t", "旧", vector = v)), text
-            ) as? mychat.framework.memory.TagDecision.Skip
+            mychat.framework.memory.Tagger.plan(
+                text, "", v, null, null, listOf(mychat.framework.memory.TagRecord("t", "旧", vector = v))
+            ).main as? mychat.framework.memory.TagDecision.Skip
             )?.reason
         eq("tag: 你好 → no_info", "no_info", skipReason("你好"))
         eq("tag: 谢谢 → no_info", "no_info", skipReason("谢谢"))
         eq("tag: 两个字的输入也跳过", "no_info", skipReason("嗯嗯"))
         check(
             "tag: 正常输入照常建标签",
-            mychat.framework.memory.Tagger.decide(v, emptyList(), "帮我写个函数")
-                is mychat.framework.memory.TagDecision.Create
+            mychat.framework.memory.Tagger.plan("帮我写个函数", "", v, null, null, emptyList())
+                .main is mychat.framework.memory.TagDecision.Create
         )
     }
 

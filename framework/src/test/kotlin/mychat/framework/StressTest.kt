@@ -120,7 +120,7 @@ private fun t3TagGrowth() {
         val tags = mutableListOf<TagRecord>()
         var created = 0
         for ((vector, text) in messages) {
-            val decision = Tagger.decide(vector, tags, text)
+            val decision = Tagger.plan(text, "", vector, null, null, tags).main
             if (decision is mychat.framework.memory.TagDecision.Create) {
                 created++
                 tags += TagRecord(

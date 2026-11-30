@@ -81,60 +81,55 @@ fun main() {
 
 private fun taggingTests() {
     // 1. 空表：无条件新建，不判模糊
-    val first = Tagger.decide(origin, emptyList(), "我在做 MyChat 这个 App")
+    val first = Tagger.plan("我在做 MyChat 这个 App", "", origin, null, null, emptyList()).main
     check("tag: 空表直接新建", first is TagDecision.Create, first.toString())
     eq("tag: 空表 reason=first", "first", (first as? TagDecision.Create)?.reason)
 
-    // 2. 0.50 落在模糊区间
-    // 短句否定：是纠正，不建标签
-    val neg = Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "不对，我说的不是这个")
+    // 2. 短句否定：是纠正，不建标签
+    val neg = Tagger.plan("不对，我说的不是这个", "", origin, null, null, listOf(tag("a", vec(0.10f)))).main
     check("tag: 否定句 Skip", neg is TagDecision.Skip, neg.toString())
     eq("tag: 否定句原因", "negative_statement", (neg as? TagDecision.Skip)?.reason)
     check(
         "tag: 普通短句照常建",
-        Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "帮我写个函数") is TagDecision.Create
+        Tagger.plan("帮我写个函数", "", origin, null, null, listOf(tag("a", vec(0.10f)))).main is TagDecision.Create
     )
-    eq("tag: 提不出名词的短句 → no_info", "no_info", (Tagger.decide(origin, listOf(tag("a", vec(0.10f))), "帮我改一下") as? TagDecision.Skip)?.reason)
+    eq("tag: 提不出名词的短句 → no_info", "no_info", (Tagger.plan("帮我改一下", "", origin, null, null, listOf(tag("a", vec(0.10f)))).main as? TagDecision.Skip)?.reason)
     check(
         "tag: 长句里的否定照常建",
-        Tagger.decide(
-            origin, listOf(tag("a", vec(0.10f))),
-            "这个不对，但我说的是另一件事，请重新看一遍"
-        ) is TagDecision.Create
+        Tagger.plan(
+            "这个不对，但我说的是另一件事，请重新看一遍", "", origin, null, null, listOf(tag("a", vec(0.10f)))
+        ).main is TagDecision.Create
     )
 
-    // 模糊（0.40~0.55）不再丢弃：建新标签，reason 标出来方便排查
-    val ambiguous = Tagger.decide(origin, listOf(tag("a", vec(0.50f))), "帮我写个故事")
+    // 0.50 远低于严进门槛 0.80：直接新建，不再有模糊区间
+    val ambiguous = Tagger.plan("帮我写个故事", "", origin, null, null, listOf(tag("a", vec(0.50f)))).main
     check("tag: 0.50 建新标签", ambiguous is TagDecision.Create, ambiguous.toString())
-    eq("tag: 0.50 原因", "ambiguous_new", (ambiguous as? TagDecision.Create)?.reason)
     near("tag: 0.50 分数", 0.50f, (ambiguous as TagDecision.Create).score)
 
-    // 3. 0.68 归到已有（阈值 0.65）
-    val assign = Tagger.decide(origin, listOf(tag("a", vec(0.68f))), "帮我写个函数")
-    check("tag: 0.68 归到已有", assign is TagDecision.Assign, assign.toString())
-    eq("tag: 0.68 的 id", "a", (assign as? TagDecision.Assign)?.tagId)
+    // 3. 严进 0.80：0.68 不再归入，新建
+    val belowMerge = Tagger.plan("帮我写个函数", "", origin, null, null, listOf(tag("a", vec(0.68f)))).main
+    check("tag: 0.68 严进之下新建", belowMerge is TagDecision.Create, belowMerge.toString())
 
-    // 3b. 0.60 在阈值下，不再归入
-    check(
-        "tag: 0.60 不归入",
-        Tagger.decide(origin, listOf(tag("a", vec(0.60f))), "帮我写个函数") !is TagDecision.Assign
-    )
+    // 3b. 0.80 边界归入（含）
+    val assign = Tagger.plan("帮我写个函数", "", origin, null, null, listOf(tag("a", vec(0.80f)))).main
+    check("tag: 0.80 归到已有", assign is TagDecision.Assign, assign.toString())
+    eq("tag: 0.80 的 id", "a", (assign as? TagDecision.Assign)?.tagId)
 
     // 4. 0.30 新建
     check(
         "tag: 0.30 新建",
-        Tagger.decide(origin, listOf(tag("a", vec(0.30f))), "帮我写个函数") is TagDecision.Create
+        Tagger.plan("帮我写个函数", "", origin, null, null, listOf(tag("a", vec(0.30f)))).main is TagDecision.Create
     )
 
     // 5. 上限
     val full = (0 until Tagger.MAX_TAGS).map { tag("t$it", vec(0.1f)) }
     check(
         "tag: 200 条后不新建",
-        Tagger.decide(origin, full, "帮我写个函数") is TagDecision.LimitReached
+        Tagger.plan("帮我写个函数", "", origin, null, null, full).main is TagDecision.LimitReached
     )
 
     // 6. 寒暄与超短句不建标签
-    fun noInfo(text: String) = Tagger.decide(origin, listOf(tag("a", vec(0.10f))), text)
+    fun noInfo(text: String) = Tagger.plan(text, "", origin, null, null, listOf(tag("a", vec(0.10f)))).main
     eq("tag: 你好 → no_info", "no_info", (noInfo("你好") as? TagDecision.Skip)?.reason)
     eq("tag: 谢谢 → no_info", "no_info", (noInfo("谢谢") as? TagDecision.Skip)?.reason)
     eq("tag: 两字输入 → no_info", "no_info", (noInfo("嗯嗯") as? TagDecision.Skip)?.reason)
@@ -144,7 +139,7 @@ private fun taggingTests() {
     eq("fit: 恰好 15 字不动", "一二三四五六七八九十X", TagNameSanitizer.fit("一二三四五六七八九十X"))
 
     // 10. 标签名清洗：用户整句不当标签名（真机日志暴露的膨胀 bug）
-    val stink = Tagger.decide(origin, emptyList(), "我叫张三，我特别喜欢用 Kotlin 写安卓")
+    val stink = Tagger.plan("我叫张三，我特别喜欢用 Kotlin 写安卓", "", origin, null, null, emptyList()).main
     check("tag: 整句照常建标签", stink is TagDecision.Create, stink.toString())
     val stinkName = (stink as? TagDecision.Create)?.name
     check("tag: 标签名不是原句", stinkName != "我叫张三，我特别喜欢用 Kotlin 写安卓", stinkName.toString())
@@ -945,7 +940,7 @@ private class FakeMemory {
     fun turn(vector: FloatArray, text: String, answer: String): RecallHit? {
         val snapshot = tags.toList() // 本轮快照
         val hit = Recall.select(vector, snapshot, { null }, { answers[it].orEmpty() })
-        val decision = Tagger.decide(vector, snapshot, text)
+        val decision = Tagger.plan(text, answer, vector, null, null, snapshot).main
         val tagId = when (decision) {
             is TagDecision.Assign -> decision.tagId
             is TagDecision.Create -> {
