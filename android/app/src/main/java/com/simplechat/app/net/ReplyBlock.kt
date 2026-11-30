@@ -81,6 +81,8 @@ sealed interface ReplyBlock {
         val kind: String,
         val results: List<WebSource> = emptyList(),
         val failed: Boolean = false,
+        /** §14：死内容折叠标记（渲染态；由 `DeadContentPruner` 判定，非持久语义，旧 JSON 缺省→false）。 */
+        val isTrash: Boolean = false,
     ) : ReplyBlock
 
     /**
@@ -101,6 +103,8 @@ sealed interface ReplyBlock {
         val failed: Boolean = false,
         val snippet: String? = null,
         val siteName: String? = null,
+        /** §14：死内容折叠标记（渲染态；由 `DeadContentPruner` 判定，非持久语义，旧 JSON 缺省→false）。 */
+        val isTrash: Boolean = false,
     ) : ReplyBlock
 }
 

@@ -3356,6 +3356,10 @@ class ChatViewModel(
                 }
             }
 
+            // §14：B 侧收尾——组装 OutputReport 前把失败搜/读块打成 isTrash（纯函数、不改原文）；
+            // 标记随 timeline 流到展示（patch）与落库（finishMessage）；非 Text 块在下方 rewriteTimelineAnswer 里保留。
+            timeline = com.simplechat.app.net.DeadContentPruner.prune(timeline)
+
             // B6：统一构建 OutputReport（门槛与 3202 的 B 侧块一致：只在有 B 侧处理的那条上）
             if (!toolTurn && status == MessageStatus.DONE && finalContent.isNotBlank() &&
                 stored.enabledModules.isNotEmpty()

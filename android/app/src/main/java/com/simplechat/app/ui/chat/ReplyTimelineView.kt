@@ -59,16 +59,18 @@ sealed interface TimelineStep {
         val queries: List<String>,
         val sources: List<SourceRef>,
         val status: ToolStatus,
+        /** §14：由 `DeadContentPruner` 判定的死内容（失败且无产物），默认折叠。 */
+        val isTrash: Boolean = false,
     ) : TimelineStep
 
     /** 边想边搜打开的网页。 */
-    data class Open(val pages: List<PageRef>) : TimelineStep
+    data class Open(val pages: List<PageRef>, val isTrash: Boolean = false) : TimelineStep
 
     /** 边想边搜的页内查找。 */
-    data class Find(val patterns: List<PatternRef>) : TimelineStep
+    data class Find(val patterns: List<PatternRef>, val isTrash: Boolean = false) : TimelineStep
 
     /** 阅读用户消息里的链接（只展示进行态）。 */
-    data class ReadLink(val links: List<PageRef>) : TimelineStep
+    data class ReadLink(val links: List<PageRef>, val isTrash: Boolean = false) : TimelineStep
 }
 
 data class TimelineView(
@@ -205,6 +207,12 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                 flushThinking()
                 val result = resultFor(block, results)
                 val status = statusOf(result, streaming)
+                // §14：结果块被 DeadContentPruner 判成 trash（失败且无产物）→ 该步默认折叠
+                val trash = when (result) {
+                    is ReplyBlock.SearchResult -> result.isTrash
+                    is ReplyBlock.FetchResult -> result.isTrash
+                    else -> false
+                }
                 when {
                     block.name == IndependentSearchName && block.kind == IndependentSearchKind -> {
                         flushPreamble()
@@ -216,6 +224,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                             queries = block.queries,
                             sources = sources,
                             status = status,
+                            isTrash = trash,
                         )
                     }
                     block.name == IndependentFetchName && block.kind == "web_fetch" && block.action == "open_page" -> {
@@ -233,8 +242,8 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                         } else {
                             flushPreamble()
                             val last = steps.lastOrNull() as? TimelineStep.Open
-                            if (last != null) steps[steps.lastIndex] = last.copy(pages = last.pages + page)
-                            else steps += TimelineStep.Open(listOf(page))
+                            if (last != null) steps[steps.lastIndex] = last.copy(pages = last.pages + page, isTrash = last.isTrash || trash)
+                            else steps += TimelineStep.Open(listOf(page), trash)
                         }
                     }
                     else -> when (block.action) {
@@ -259,6 +268,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                                 queries = current.queries + block.queries,
                                 sources = (current.sources + sources).distinctBy { it.url },
                                 status = mergeStatus(current.status, status),
+                                isTrash = current.isTrash || trash,
                             )
                         } else {
                             steps += TimelineStep.Search(
@@ -267,6 +277,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                                 queries = block.queries,
                                 sources = sources,
                                 status = status,
+                                isTrash = trash,
                             )
                             if (!deep) searchIndexByKind[block.kind] = steps.lastIndex
                         }
@@ -294,9 +305,9 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                             flushPreamble()
                             val last = steps.lastOrNull() as? TimelineStep.Open
                             if (last != null) {
-                                steps[steps.lastIndex] = last.copy(pages = last.pages + page)
+                                steps[steps.lastIndex] = last.copy(pages = last.pages + page, isTrash = last.isTrash || trash)
                             } else {
-                                steps += TimelineStep.Open(listOf(page))
+                                steps += TimelineStep.Open(listOf(page), trash)
                             }
                         }
                     }
@@ -304,11 +315,12 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
                     "find_in_page" -> {
                         flushPreamble()
                         val item = PatternRef(block.pattern, status == ToolStatus.FAILED)
+                        val findTrash = trash || status == ToolStatus.FAILED
                         val last = steps.lastOrNull() as? TimelineStep.Find
                         if (last != null) {
-                            steps[steps.lastIndex] = last.copy(patterns = last.patterns + item)
+                            steps[steps.lastIndex] = last.copy(patterns = last.patterns + item, isTrash = last.isTrash || findTrash)
                         } else {
-                            steps += TimelineStep.Find(listOf(item))
+                            steps += TimelineStep.Find(listOf(item), findTrash)
                         }
                     }
                     }

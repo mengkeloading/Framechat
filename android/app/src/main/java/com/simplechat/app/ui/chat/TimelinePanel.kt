@@ -121,10 +121,15 @@ fun TimelinePanel(
                                 color = colors.processText,
                             )
                         }
-                        is TimelineStep.Search -> SearchStep(step, onOpenSources)
-                        is TimelineStep.Open -> OpenStepRow(step)
-                        is TimelineStep.Find -> FindStepRow(step)
-                        is TimelineStep.ReadLink -> ReadLinkStepRow(step)
+                        // §14：被判成死内容的过程步 → 紧凑折叠行 [已折叠无效输出]（默认收起）
+                        is TimelineStep.Search ->
+                            if (step.isTrash) TrashStepRow(AppIcons.Search) else SearchStep(step, onOpenSources)
+                        is TimelineStep.Open ->
+                            if (step.isTrash) TrashStepRow(AppIcons.Globe) else OpenStepRow(step)
+                        is TimelineStep.Find ->
+                            if (step.isTrash) TrashStepRow(AppIcons.Globe) else FindStepRow(step)
+                        is TimelineStep.ReadLink ->
+                            if (step.isTrash) TrashStepRow(AppIcons.MessageSquare) else ReadLinkStepRow(step)
                     }
                 }
             }
@@ -410,6 +415,29 @@ private fun ToolRow(
             modifier = Modifier.size(15.dp),
         )
         Box(modifier = Modifier.weight(1f)) { content() }
+    }
+}
+
+/** §14：死内容过程步的紧凑折叠行（默认收起）——只显示 [已折叠无效输出]；原块仍在时间线 JSON 里（B11 可逆）。 */
+@Composable
+private fun TrashStepRow(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.processText,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = "[" + stringResource(R.string.process_collapsed_invalid) + "]",
+            style = ProcessTextStyle,
+            color = colors.processText,
+        )
     }
 }
 
