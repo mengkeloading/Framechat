@@ -84,6 +84,7 @@ fun main() {
         "sim: 空模块不注入，system 提示词不含 inject 文本",
         !r6.requestBody.contains(injectText),
     )
+    eq("B3: 无工具的一轮 hadToolCalls=false（对照）", false, (r6.turn as? TurnResult.Reply)?.hadToolCalls)
 
     // 场景 7：工具回环——第 1 轮模型要求调工具，第 2 轮给最终答案
     //   带 tool_calls 的轮次不跑钩子 B（硬约束），但最终 OutputReport 仍要成立（③⑥⑦）
@@ -98,6 +99,7 @@ fun main() {
     eq("tool: 调用的是 test_tool", "test_tool", r7.tools?.calls?.firstOrNull()?.name)
     eq("tool: 带 tool_calls 的轮次 B 侧未改写(rewritten=false)", false, r7.report.rewritten)
     check("tool: 带 tool_calls 后 OutputReport 仍非空(③⑥⑦)", !r7.report.turnId.isNullOrBlank())
+    eq("B3: 带 tool_calls 的一轮 hadToolCalls=true", true, (r7.turn as? TurnResult.Reply)?.hadToolCalls)
 
     // 场景 8：轮次上限——连续 4 轮都要工具（maxToolRounds 默认 3）→ Truncated
     val r8 = sim.runTurn(
@@ -109,6 +111,7 @@ fun main() {
     eq("truncated: rounds 计数 = 3（撞上 maxToolRounds）", 3, (r8.turn as? TurnResult.Truncated)?.rounds)
     eq("truncated: 传输层被调用 3 次", 3, r8.invocations)
     eq("truncated: 工具被调用 3 次", 3, r8.tools?.callCount)
+    check("B3: 截断(带工具) hadToolCalls=true", (r8.turn as? TurnResult.Truncated)?.hadToolCalls == true)
 
     // 场景 9：非法工具 JSON——残缺参数不崩、回传 {"INVALID_JSON": raw}、进下一轮、报告记录
     val brokenArgs = "{\"partial\":\""

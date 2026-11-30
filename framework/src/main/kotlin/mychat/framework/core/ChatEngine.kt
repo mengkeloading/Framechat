@@ -26,19 +26,21 @@ fun interface ToolRunner {
 }
 
 sealed interface TurnResult {
-    /** 钩子 A 本地短路：没有发请求。 */
-    data class Local(val text: String) : TurnResult
+    /** 钩子 A 本地短路：没有发请求（也不可能有工具调用）。 */
+    data class Local(val text: String, val hadToolCalls: Boolean = false) : TurnResult
 
     data class Reply(
         val text: String,
         val rewritten: Boolean,
-        val rounds: Int
+        val rounds: Int,
+        /** B3：本轮工具循环是否执行过 tool_calls（驱动 App 侧 toolTurn 判定）。 */
+        val hadToolCalls: Boolean = false
     ) : TurnResult
 
     /** 工具轮次达到上限，对话中断。 */
-    data class Truncated(val text: String, val rounds: Int) : TurnResult
+    data class Truncated(val text: String, val rounds: Int, val hadToolCalls: Boolean = false) : TurnResult
 
-    data class Failed(val message: String, val retryable: Boolean) : TurnResult
+    data class Failed(val message: String, val retryable: Boolean, val hadToolCalls: Boolean = false) : TurnResult
 }
 
 /**
@@ -72,10 +74,11 @@ class ChatEngine(
         transcript += Message("user", effectiveInput)
         var lastText = ""
         var round = 0
+        var hadToolCalls = false
 
         while (true) {
             if (round >= session.maxToolRounds) {
-                return TurnResult.Truncated(lastText, round)
+                return TurnResult.Truncated(lastText, round, hadToolCalls)
             }
             round++
 
@@ -97,12 +100,13 @@ class ChatEngine(
                     SseParser.extractDelta(line)?.let(onDelta)
                 }
             } catch (e: Exception) {
-                return TurnResult.Failed(ErrorMapper.map(e.message), retryable = true)
+                return TurnResult.Failed(ErrorMapper.map(e.message), retryable = true, hadToolCalls = hadToolCalls)
             }
             if (!outcome.ok) {
                 return TurnResult.Failed(
                     ErrorMapper.map(outcome.error),
-                    retryable = ErrorMapper.retryable(outcome.error)
+                    retryable = ErrorMapper.retryable(outcome.error),
+                    hadToolCalls = hadToolCalls
                 )
             }
 
@@ -119,10 +123,11 @@ class ChatEngine(
                     attachments = attachments
                 )
                 val finalText = if (hookB is HookBResult.Rewrite) hookB.text else content
-                return TurnResult.Reply(finalText, hookB is HookBResult.Rewrite, round)
+                return TurnResult.Reply(finalText, hookB is HookBResult.Rewrite, round, hadToolCalls)
             }
 
             // 硬约束：带 tool_calls 的轮次不跑钩子 B，改写会断掉工具回环
+            hadToolCalls = true
             transcript += Message("assistant", content, toolCalls = calls)
             for (call in calls) {
                 val result = try {
