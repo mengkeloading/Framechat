@@ -3367,15 +3367,14 @@ class ChatViewModel(
                 )
                 val toolErrors = toolErrorRaw?.let { listOf("""{"INVALID_JSON":$it}""") } ?: emptyList()
                 // B2：输出侧唯一提示——多候选取优先级最高一条（OUTPUT.md §4.2：Degraded>RemedyFail>NotMet>Fallback）
-                // TEMP-DIAG(B2)：强制写死一条，只为验证 MessageList 能否渲染出灰色小字；验证完务必还原为下面的最高优先逻辑。
-                val outputNotice = mychat.framework.entity.Notice.RemediationFailed("mock_test")
-                // 原（还原用）：
-                // val outputNotice = mychat.framework.entity.NoticePriority.highestOutput(
-                //     if (currentDegraded) mychat.framework.entity.Notice.OutputDegraded("circuit_open") else null,
-                //     if (bRemedyStatus == "error") mychat.framework.entity.Notice.RemediationFailed(bRemedyStatus) else null,
-                //     if (bFormatMissing.isNotEmpty()) mychat.framework.entity.Notice.FormatNotMet(bFormatModule ?: "") else null,
-                //     if (bFallback) mychat.framework.entity.Notice.OutputFallback else null,
-                // )
+                val outputNotice = mychat.framework.entity.NoticePriority.highestOutput(
+                    if (currentDegraded) mychat.framework.entity.Notice.OutputDegraded("circuit_open") else null,
+                    if (bRemedyStatus == "error") mychat.framework.entity.Notice.RemediationFailed(bRemedyStatus) else null,
+                    // B2 触发修复：补救后仍缺(still_missing) 或 检查缺标记 → FormatNotMet（不再只看 bFormatMissing，
+                    // 避免 still_missing 时 check.missing 恰好为空导致 notice 落空）
+                    if (bRemedyStatus == "still_missing" || bFormatMissing.isNotEmpty()) mychat.framework.entity.Notice.FormatNotMet(bFormatModule ?: "") else null,
+                    if (bFallback) mychat.framework.entity.Notice.OutputFallback else null,
+                )
                 val outputReport = mychat.framework.entity.OutputReport.forTurn(
                     turnId = currentTurnId,
                     rewritten = bRewritten,
