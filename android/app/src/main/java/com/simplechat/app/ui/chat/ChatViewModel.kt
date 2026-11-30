@@ -3543,16 +3543,18 @@ class ChatViewModel(
                     .filterIsInstance<ReplyBlock.Text>()
                     .joinToString("\n") { it.text }
                     .trim()
-                val tagId = withContext(NonCancellable) {
+                val tagIds = withContext(NonCancellable) {
                     memoryTurn?.tag(replyId, userMessageId, cleanOutput.ifEmpty { null })
                 }
                 /*
                  * 打标只写了库，内存里那两条还是 null —— 下一轮的负反馈要靠
                  * prevTagIdOf(messages) 取值，不同步就永远是 null。
+                 * tag() 返回 List<String>（主标签在前），取首个写兼容列。
                  */
-                if (tagId != null) {
-                    patch(replyId) { it.copy(tagId = tagId) }
-                    userMessageId?.let { uid -> patch(uid) { it.copy(tagId = tagId) } }
+                val mainTagId = tagIds?.firstOrNull()
+                if (mainTagId != null) {
+                    patch(replyId) { it.copy(tagId = mainTagId) }
+                    userMessageId?.let { uid -> patch(uid) { it.copy(tagId = mainTagId) } }
                 }
                 if (BuildConfig.DEBUG) {
                     listOfNotNull(replyId, userMessageId).forEach { id ->

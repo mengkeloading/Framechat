@@ -30,6 +30,8 @@ data class TagRecord(
     val recent: List<RecentItem> = emptyList(),
     /** 最后一次归入的时间；用来判断这个标签在本次会话里出现过没有。 */
     val lastSeenAt: Long = 0,
+    /** active / superseded；superseded 标签只在精确匹配时召回。 */
+    val status: String = "active",
 ) {
     // FloatArray 的默认 equals 是引用比较，data class 生成的实现会误判
     override fun equals(other: Any?): Boolean =
@@ -248,6 +250,7 @@ object Recall {
 
         // 归档的不参与召回；其余按「余弦 × 强度加权」排序
         val scored = tags.mapNotNull { tag ->
+            if (tag.status == "superseded") return@mapNotNull null
             val strength = TagStrength.current(tag, now)
             val depth = TagStrength.depthOf(strength)
             if (depth == DEPTH_ARCHIVED) return@mapNotNull null

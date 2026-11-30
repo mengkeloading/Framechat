@@ -30,6 +30,7 @@ class TagMemoryService(
     private val tags: TagDao,
     private val enabled: () -> Boolean,
     private val links: com.simplechat.app.db.TagLinkDao? = null,
+    private val messageTags: com.simplechat.app.db.MessageTagDao? = null,
 ) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
@@ -188,25 +189,31 @@ class TagMemoryService(
         }
 
         /** 打标：与检索用同一份快照，新建的标签本轮不参与召回。 */
-        /** @return 打上的标签 id；没打上（跳过/超限/出错）返回 null。 */
-        override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): String? {
+        /** @return 打上的标签 id 列表（主标签在前）；没打上返回空列表。 */
+        override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): List<String> {
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
                 val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
-                val tagId = when (plan.main) {
+                val now = System.currentTimeMillis()
+                val tagIds = mutableListOf<String>()
+                when (plan.main) {
                     is TagDecision.Assign -> {
-                        tags.setMessageTag(messageId, plan.main.tagId)
-                        userMessageId?.let { tags.setMessageTag(it, plan.main.tagId) }
-                        log("tag:assign id=" + plan.main.tagId + " score=" + fmt(plan.main.score))
-                        moveCentroid(plan.main.tagId, query)
-                        rememberRecent(plan.main.tagId, userMessageId ?: messageId, text)
-                        plan.main.tagId
+                        val id = plan.main.tagId
+                        writeMessageTag(messageId, id, now)
+                        userMessageId?.let { writeMessageTag(it, id, now) }
+                        tags.setMessageTag(messageId, id)
+                        userMessageId?.let { tags.setMessageTag(it, id) }
+                        log("tag:assign id=" + id + " score=" + fmt(plan.main.score))
+                        moveCentroid(id, query)
+                        rememberRecent(id, userMessageId ?: messageId, text)
+                        tagIds.add(id)
                     }
                     is TagDecision.Create -> {
                         val id = UUID.randomUUID().toString()
-                        val now = System.currentTimeMillis()
                         tags.insert(TagEntity(id, plan.main.name, null, encode(query), now, now))
                         rememberRecent(id, userMessageId ?: messageId, text)
+                        writeMessageTag(messageId, id, now)
+                        userMessageId?.let { writeMessageTag(it, id, now) }
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
                         val score = if (plan.main.reason == "first") {
@@ -219,34 +226,74 @@ class TagMemoryService(
                                 " total=" + (snapshot.size + 1) +
                                 (plan.main.reason?.let { " reason=" + it } ?: "")
                         )
-                        id
+                        tagIds.add(id)
                     }
                     is TagDecision.Skip -> {
-                        tags.setMessageTag(messageId, null)
+                        clearMessageTag(messageId)
                         log("tag:skip score=" + fmt(plan.main.score) + " reason=" + plan.main.reason)
-                        null
                     }
                     is TagDecision.LimitReached -> {
-                        tags.setMessageTag(messageId, null)
+                        clearMessageTag(messageId)
                         log("tag:limit_reached total=" + snapshot.size)
-                        null
                     }
                 }
-                tagId?.let { id ->
-                    val now = System.currentTimeMillis()
-                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != id }?.let { link ->
-                        runCatching { links?.link(id, link.tagId, now) }
-                            .onSuccess { log("sub:link main=" + id.take(8) + " sub=" + link.tagId.take(8)) }
+                val mainId = tagIds.firstOrNull()
+                if (mainId != null) {
+                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != mainId }?.let { link ->
+                        writeMessageTag(messageId, link.tagId, now)
+                        userMessageId?.let { writeMessageTag(it, link.tagId, now) }
+                        runCatching { links?.link(mainId, link.tagId, now) }
+                            .onSuccess { log("sub:link main=" + mainId.take(8) + " sub=" + link.tagId.take(8)) }
+                        tagIds.add(link.tagId)
                     }
                     // 话题突变：切断对上一轮标签的继承链；同话题才记共现
-                    if (!plan.mutated) linkFromPrevious(id)
-                    lastTagId = id
+                    if (!plan.mutated) linkFromPrevious(mainId)
+                    // 历史取代：话题切换且新标签强度 > 旧标签强度 × 1.5 → 旧标签 superseded
+                    if (plan.mutated && lastTagId != null && lastTagId != mainId) {
+                        checkSuperseded(lastTagId!!, mainId, now)
+                    }
+                    lastTagId = mainId
                 }
                 lastInputVector = query
-                tagId
+                tagIds
             }.onFailure { error ->
                 log("tag:error " + error.javaClass.simpleName)
-            }.getOrNull()
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** 写多对多关联；messageTags 为 null 时只写兼容列。 */
+    private suspend fun writeMessageTag(messageId: String, tagId: String, now: Long) {
+        messageTags?.insert(com.simplechat.app.db.MessageTagEntity(messageId, tagId, now))
+    }
+
+    /** 清除多对多关联；messageTags 为 null 时只清兼容列。 */
+    private suspend fun clearMessageTag(messageId: String) {
+        messageTags?.clearMessageTags(messageId)
+        tags.setMessageTag(messageId, null)
+    }
+
+    /**
+     * 历史取代：话题切换时，若新标签强度 > 旧标签强度 × 1.5，旧标记 superseded。
+     * superseded 标签不参与模糊召回与提及召回，只在精确匹配时命中。
+     */
+    private suspend fun checkSuperseded(oldTagId: String, newTagId: String, now: Long) {
+        val oldEntity = tags.byId(oldTagId) ?: return
+        val newEntity = tags.byId(newTagId) ?: return
+        if (oldEntity.status == "superseded") return
+        val oldRecord = TagRecord(
+            id = oldEntity.id, name = oldEntity.name, description = oldEntity.description,
+            vector = decode(oldEntity.embedding) ?: return,
+            strength = oldEntity.strength, readCount = oldEntity.readCount,
+            lastReadAt = oldEntity.lastReadAt, lastDecayAt = oldEntity.lastDecayAt,
+            mentions = mychat.framework.memory.Mentions.split(oldEntity.mentions),
+            recent = mychat.framework.memory.RecentMemory.decode(oldEntity.recentMessages),
+            lastSeenAt = oldEntity.lastSeenAt, status = oldEntity.status,
+        )
+        val newStrength = TagStrength.currentOf(newEntity.strength, newEntity.lastDecayAt, newEntity.readCount, now)
+        if (TagStrength.shouldSupersede(oldRecord, newStrength, now)) {
+            tags.setStatus(oldTagId, "superseded")
+            log("tag:superseded old=" + oldTagId.take(8) + " new=" + newTagId.take(8))
         }
     }
 
@@ -264,6 +311,7 @@ class TagMemoryService(
                 mentions = mychat.framework.memory.Mentions.split(entity.mentions),
                 recent = mychat.framework.memory.RecentMemory.decode(entity.recentMessages),
                 lastSeenAt = entity.lastSeenAt,
+                status = entity.status,
             )
         }
     }

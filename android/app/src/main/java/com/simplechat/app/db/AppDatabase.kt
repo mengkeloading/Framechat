@@ -19,6 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TagEntity::class,
         TagSummaryEntity::class,
         TagLinkEntity::class,
+        MessageTagEntity::class,
     ],
     // v2：messages 从「槽位」改成「树」（slotIndex → parentId）
     // v3：messages 增加 attachments（图片 / 纯文本附件）
@@ -31,7 +32,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v10：消息记录 prompt 缓存命中量（用量与余额页按命中/未命中分别计价）
     // v22：新增 tag_links（标签共现，用于「相关内容」）
     // v26：messages 增加 contentKind（协议消息标记：正文空、只有过程块）
-    version = 26,
+    // v27：新增 message_tags（多对多）+ tags.status（active/superseded）
+    version = 27,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +57,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tagSummaryDao(): TagSummaryDao
 
     abstract fun tagLinkDao(): TagLinkDao
+
+    abstract fun messageTagDao(): MessageTagDao
 
     companion object {
 
@@ -343,6 +347,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v27：message_tags 多对多表 + tags.status 列。 */
+        internal val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `message_tags` (" +
+                        "`messageId` TEXT NOT NULL, " +
+                        "`tagId` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`messageId`, `tagId`))"
+                )
+                db.execSQL("ALTER TABLE tags ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+            }
+        }
+
         fun build(context: Context, name: String = "simplechat.db"): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -374,6 +392,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_23_24,
                     MIGRATION_24_25,
                     MIGRATION_25_26,
+                    MIGRATION_26_27,
                 )
                 .build()
     }

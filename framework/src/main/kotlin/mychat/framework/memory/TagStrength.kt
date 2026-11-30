@@ -11,7 +11,7 @@ import mychat.framework.memory.compress.Decay
  */
 object TagStrength {
 
-    const val MAX = 3.0f
+    const val MAX = 5.0f
     const val INITIAL = 1.0f
     const val BOOST = 0.3f
     const val PENALTY_USER_NEGATIVE = 0.5f
@@ -54,7 +54,7 @@ object TagStrength {
         else -> "full"
     }
 
-    /** 命中一次：+0.3，封顶 3.0，重置衰减起点。 */
+    /** 命中一次：+0.3，封顶 MAX，重置衰减起点。 */
     fun boosted(tag: TagRecord, now: Long): TagRecord {
         val next = (current(tag, now) + BOOST).coerceAtMost(MAX)
         return tag.copy(
@@ -74,4 +74,26 @@ object TagStrength {
     /** 恢复：强度回到初始值，深度自然回到 summary。 */
     fun restored(tag: TagRecord, now: Long): TagRecord =
         tag.copy(strength = INITIAL, lastDecayAt = now)
+
+    /**
+     * 会话内按轮衰减乘数：标签在本次会话中未被召回时，每轮乘以这个系数。
+     *
+     * 分档：<2.0 ×0.85（快速遗忘），2.0~5.0 ×0.92（中速），≥5.0 ×0.98（慢速）。
+     * 与时间衰减并存：时间衰减管跨会话的长期遗忘，按轮衰减管会话内的短期淡忘。
+     */
+    fun turnDecay(strength: Float): Float = when {
+        strength < 2.0f -> 0.85f
+        strength < 5.0f -> 0.92f
+        else -> 0.98f
+    }
+
+    /**
+     * 历史取代：话题切换时，若新标签强度 > 旧标签强度 × 1.5，旧标签标记为 superseded。
+     *
+     * superseded 标签不参与模糊召回与提及召回，只在用户精确说出标签名时命中。
+     */
+    fun shouldSupersede(old: TagRecord, challengerStrength: Float, now: Long): Boolean {
+        val oldStrength = currentOf(old.strength, old.lastDecayAt, old.readCount, now)
+        return challengerStrength > oldStrength * 1.5f
+    }
 }

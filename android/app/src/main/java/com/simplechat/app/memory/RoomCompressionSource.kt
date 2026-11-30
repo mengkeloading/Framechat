@@ -22,7 +22,7 @@ class RoomCompressionSource(private val db: AppDatabase) : CompressionSource {
         db.tagDao().byId(tagId)?.let { CompressionTag(it.id, it.currentLevel) }
 
     override suspend fun messagesOf(tagId: String): List<CompressionMessage> =
-        db.messageDao().byTagId(tagId).map {
+        db.messageDao().byTagIdMulti(tagId).map {
             CompressionMessage(it.id, it.role, it.content)
         }
 

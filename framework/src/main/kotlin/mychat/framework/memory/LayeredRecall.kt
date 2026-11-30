@@ -107,6 +107,7 @@ object LayeredRecall {
 
         // 只挡真正归档（< 0.05）的：提及是联想通道，不是主动推荐
         val mentioned = tags
+            .filter { it.status != "superseded" }
             .filter { TagStrength.current(it, now) >= MENTION_MIN_STRENGTH }
             .filter { tag -> tag.mentions.any { it.isNotBlank() && text.contains(it) } }
             .take(MENTION_MAX)

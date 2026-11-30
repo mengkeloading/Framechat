@@ -371,6 +371,18 @@ interface MessageDao {
     )
     suspend fun byTagId(tagId: String): List<MessageEntity>
 
+    /**
+     * 按标签取消息：同时查 messages.tagId（兼容旧数据）与 message_tags（多对多）。
+     * 压缩用：新消息走 message_tags，旧消息只有 tagId。
+     */
+    @Query(
+        "SELECT * FROM messages WHERE isDeletedNode = 0 AND " +
+            "(tagId = :tagId OR id IN " +
+            "(SELECT messageId FROM message_tags WHERE tagId = :tagId)) " +
+            "ORDER BY createdAt ASC"
+    )
+    suspend fun byTagIdMulti(tagId: String): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<MessageEntity>
 

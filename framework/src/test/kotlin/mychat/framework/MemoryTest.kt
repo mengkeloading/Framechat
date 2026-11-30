@@ -806,10 +806,10 @@ private fun strengthTests() {
     near("strength: 召回三次 1.9", 1.9f, thrice.strength)
     eq("strength: readCount=3", 3, thrice.readCount)
 
-    // 4. 封顶
+    // 4. 封顶（MAX=5.0：1.0 + 15*0.3 = 5.5 → 截到 5.0）
     var many = fresh
-    repeat(10) { many = TagStrength.boosted(many, now) }
-    eq("strength: 封顶 3.0", TagStrength.MAX, many.strength)
+    repeat(15) { many = TagStrength.boosted(many, now) }
+    eq("strength: 封顶 MAX", TagStrength.MAX, many.strength)
 
     // 5. 30 天不读：指数衰减，τ = 25 + 40*2.0 = 105 → 2.0 * e^(-30/105) ≈ 1.50
     val stale = fresh.copy(strength = 2.0f, lastDecayAt = now - 30 * DAY)

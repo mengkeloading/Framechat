@@ -43,10 +43,10 @@ interface MemoryTurn {
     suspend fun recallBlock(): String?
 
     /**
-     * 给回复打标：新建或归入已有标签，返回 tagId。
+     * 给回复打标：新建或归入已有标签，返回所有打上的标签 id 列表（主标签在前）。
      *
      * [outputText] 是清洗后的回复正文（调用方先过死内容净化），用于副标签提取；
      * 为空表示本轮只有输入没有输出（如中断的流）。
      */
-    suspend fun tag(messageId: String, userMessageId: String? = null, outputText: String? = null): String?
+    suspend fun tag(messageId: String, userMessageId: String? = null, outputText: String? = null): List<String>
 }

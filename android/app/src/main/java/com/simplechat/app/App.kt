@@ -317,6 +317,7 @@ class AppContainer(private val app: Application) {
             tags = database.tagDao(),
             enabled = { true },
             links = database.tagLinkDao(),
+            messageTags = database.messageTagDao(),
         )
     }
 

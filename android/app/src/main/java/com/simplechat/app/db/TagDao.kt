@@ -43,6 +43,8 @@ data class TagEntity(
     val recentMessages: String = "",
     /** 最后一次归入的时间。 */
     val lastSeenAt: Long = 0,
+    /** active / superseded；superseded 标签不参与模糊召回与提及召回。 */
+    val status: String = "active",
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || (other is TagEntity && id == other.id && name == other.name)
@@ -86,6 +88,9 @@ interface TagDao {
      */
     @Query("UPDATE tags SET strength = :value, lastDecayAt = :now WHERE id = :id")
     suspend fun setStrength(id: String, value: Float, now: Long)
+
+    @Query("UPDATE tags SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: String, status: String)
 
     /** 一批消息各自属于哪些标签（去重后的非空 tagId）。 */
     @Query("SELECT DISTINCT tagId FROM messages WHERE id IN (:ids) AND tagId IS NOT NULL")
@@ -164,6 +169,41 @@ data class TagMessageCount(
     val tagId: String,
     val count: Int,
 )
+
+/**
+ * 消息-标签多对多关联。
+ *
+ * 一条消息可同时归入多个标签（主标签 + 副标签），tags 表本身不变。
+ * messages.tagId 列保留兼容（只写主标签），新代码统一走这张表。
+ */
+@Entity(
+    tableName = "message_tags",
+    primaryKeys = ["messageId", "tagId"],
+)
+data class MessageTagEntity(
+    val messageId: String,
+    val tagId: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface MessageTagDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(tag: MessageTagEntity)
+
+    @Query("SELECT tagId FROM message_tags WHERE messageId = :messageId")
+    suspend fun tagIdsOfMessage(messageId: String): List<String>
+
+    @Query("SELECT DISTINCT messageId FROM message_tags WHERE tagId = :tagId")
+    suspend fun messagesOfTag(tagId: String): List<String>
+
+    @Query("DELETE FROM message_tags WHERE messageId = :messageId AND tagId = :tagId")
+    suspend fun deleteMessageTag(messageId: String, tagId: String)
+
+    @Query("DELETE FROM message_tags WHERE messageId = :messageId")
+    suspend fun clearMessageTags(messageId: String)
+}
 
 /** 标签共现的读写。 */
 @Dao
