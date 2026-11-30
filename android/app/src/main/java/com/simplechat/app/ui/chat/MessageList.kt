@@ -1149,9 +1149,14 @@ fun AssistantBlock(
         }
 
         /*
-         * UI 铁律：处理结果在显示区，模型原信息在折叠区兜底。
-         * 补救过（场景 1）或 B 侧删减过正文（场景 2）时，正文下方出现折叠按钮：
-         * 默认「折叠」，点击变「展开」并显示原文对照。
+         * 核心铁律：
+         * - 模块的信息一定在显示区，框架的信息一定在折叠区，模型的原信息两处都有可能。
+         * - 死内容（isTrash == true）直接在 UI 过滤，不显示任何折叠条。
+         *
+         * 场景 1（模块处理）：显示区 = 模块处理后文本，折叠区 = 模型原信息。
+         * 场景 2（框架 HIDE）：显示区 = 模型原信息，折叠区 = 被删减的内容。
+         * 场景 3：什么都不显示。
+         * 按钮默认「展开」：点击展开下方内容，再点收起、文字变回「展开」。
          */
         val originalAnswer = message.originalContent
         if (!originalAnswer.isNullOrBlank()) {
@@ -1159,7 +1164,7 @@ fun AssistantBlock(
             Spacer(Modifier.size(8.dp))
             Text(
                 text = stringResource(
-                    if (showOriginal) R.string.process_expand else R.string.process_collapse
+                    if (showOriginal) R.string.process_collapse else R.string.process_expand
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = LocalChatColors.current.processText,

@@ -34,6 +34,7 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.hook.HookRouter
 import mychat.framework.directive.DirectiveEngine
+import mychat.framework.directive.DirectiveTrace
 import mychat.framework.hook.HookAResult
 import mychat.framework.hook.HookBResult
 import mychat.framework.hook.HookRunner
@@ -3436,13 +3437,29 @@ class ChatViewModel(
              */
             if (remediedAnswer != null) timeline = rewriteTimelineAnswer(timeline, remediedAnswer)
 
-            val originalForCollapse = when {
-                remediedAnswer != null -> finalText
-                bRewritten || directiveResult.log.any {
-                    it.name == "HIDE" && it.status == "applied"
-                } -> finalContent
-                else -> null
+            // 核心铁律：模块的信息在显示区，框架的信息在折叠区，模型的原信息两处都有可能。
+            val hideApplied = directiveResult.log.any { it.name == "HIDE" && it.status == "applied" }
+            val displayText: String
+            val collapseText: String?
+            when {
+                remediedAnswer != null || bRewritten -> {
+                    // 场景 1：显示区 = 模块处理后文本，折叠区 = 模型最初的原信息
+                    displayText = finalAnswer
+                    collapseText = finalText
+                }
+                hideApplied -> {
+                    // 场景 2：显示区 = 模型原信息（去标记），折叠区 = 框架删减掉的内容
+                    displayText = stripFrameworkMarkers(finalContent)
+                    collapseText = hideRemovedText(finalContent, directiveResult.log)
+                }
+                else -> {
+                    // 场景 3：没动过正文，不存折叠文本
+                    displayText = finalText
+                    collapseText = null
+                }
             }
+
+            if (hideApplied) timeline = stripTimelineMarkers(timeline)
 
             if (BuildConfig.DEBUG) {
                 com.simplechat.app.log.UsageLog.record(
@@ -3452,8 +3469,8 @@ class ChatViewModel(
             }
             patch(replyId) {
                 it.copy(
-                    content = finalAnswer,
-                    originalContent = originalForCollapse,
+                    content = displayText,
+                    originalContent = collapseText,
                     reasoning = finalReasoning.ifEmpty { null },
                     status = status,
                     errorMessage = failure,
@@ -3481,8 +3498,8 @@ class ChatViewModel(
                     withContext(Dispatchers.IO) {
                         repository.finishMessage(
                             id = replyId,
-                            content = finalAnswer,
-                            originalContent = originalForCollapse,
+                            content = displayText,
+                            originalContent = collapseText,
                             reasoning = finalReasoning,
                             status = status,
                             errorMessage = failure,
@@ -3859,6 +3876,36 @@ class ChatViewModel(
      * 把时间线里的正文块换成 [answer]（只留一个正文块，其余正文块合并掉）。
      * 纯函数，方便以后单测；不改动思考/工具块，它们的位置与文案不受补救影响。
      */
+/** 去掉框架标记（`[[!HIDE]]` 等），保留内容 —— 场景 2 的显示区文本。 */
+private val FrameworkMarkerPattern = Regex("\\[\\![^\\]]*\\]\\]")
+
+private fun stripFrameworkMarkers(text: String): String =
+    if (!text.contains("[[!")) text else FrameworkMarkerPattern.replace(text, "")
+
+/** 场景 2 的折叠区文本：HIDE 删减掉的内容（嵌套只取最外层，避免重复）。 */
+private fun hideRemovedText(raw: String, traces: List<DirectiveTrace>): String {
+    val applied = traces
+        .filter { it.name == "HIDE" && it.status == "applied" && it.range != null }
+        .map { it.range!! }
+    val outermost = applied.filterNot { inner ->
+        applied.any { outer -> outer !== inner && outer.first <= inner.first && inner.last <= outer.last }
+    }
+    return outermost
+        .map { raw.substring(it.first + 9, it.last - 9).trim() }
+        .filter { it.isNotBlank() }
+        .joinToString("\n\n")
+}
+
+/** 场景 2：时间线正文块去掉框架标记、保留内容（显示区 = 模型原信息）。 */
+private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
+    blocks.map { block ->
+        if (block is ReplyBlock.Text && block.text.contains("[[!")) {
+            block.copy(text = stripFrameworkMarkers(block.text))
+        } else {
+            block
+        }
+    }
+
     private fun rewriteTimelineAnswer(blocks: List<ReplyBlock>, answer: String): List<ReplyBlock> {
         if (blocks.none { it is ReplyBlock.Text }) return blocks
         var placed = false

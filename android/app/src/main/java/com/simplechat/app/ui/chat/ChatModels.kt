@@ -221,10 +221,10 @@ data class UiMessage(
     val role: MessageRole,
     val content: String,
     /**
-     * 折叠区兜底原文；null = B 侧没动过正文。
+     * 折叠区文本；null = 不显示折叠按钮。
      *
-     * 补救替换过 → 补救前的回答；B 侧改写 / HIDE 删减过 → 模型原文。
-     * UI 铁律：处理结果在显示区，原始全貌在折叠区。
+     * 场景 1（模块处理）= 补救前的模型原信息；场景 2（框架 HIDE）= 被删减掉的内容。
+     * 核心铁律：模块的信息在显示区，框架的信息在折叠区。
      */
     val originalContent: String? = null,
     /** 话题标签 id；null = 没打上。 */
