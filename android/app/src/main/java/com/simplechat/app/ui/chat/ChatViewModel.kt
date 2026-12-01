@@ -145,7 +145,8 @@ class ChatViewModel(
                     " consolidator=" + (consolidator != null)
             )
         }
-        loadTags()
+        // SHELL（崩溃隔离）：标签库读取先停用 —— 未捕获的协程异常会直接杀进程
+        // loadTags()
     }
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
@@ -237,14 +238,16 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch {
-            val stored = repository.findDraftTitle(DraftEntity.NewConversation)
-            pendingTitle = stored
-            if (currentConversationId == null && currentConversationTitle == null) {
-                currentConversationTitle = stored
+            runCatching {
+                val stored = repository.findDraftTitle(DraftEntity.NewConversation)
+                pendingTitle = stored
+                if (currentConversationId == null && currentConversationTitle == null) {
+                    currentConversationTitle = stored
+                }
             }
         }
         viewModelScope.launch {
-            pendingMemoryEnabled = repository.findNewConversationMemoryEnabled()
+            runCatching { pendingMemoryEnabled = repository.findNewConversationMemoryEnabled() }
         }
     }
 
@@ -672,9 +675,12 @@ class ChatViewModel(
     private fun observeTitle(conversationId: String) {
         titleObserverJob?.cancel()
         titleObserverJob = viewModelScope.launch {
-            repository.observeConversation(conversationId).collect { entity ->
-                if (currentConversationId == conversationId) {
-                    currentConversationTitle = entity?.title
+            // SHELL（崩溃隔离）：Room flow 查询异常不能裸奔到协程未捕获处理器
+            runCatching {
+                repository.observeConversation(conversationId).collect { entity ->
+                    if (currentConversationId == conversationId) {
+                        currentConversationTitle = entity?.title
+                    }
                 }
             }
         }
@@ -739,6 +745,9 @@ class ChatViewModel(
 
     fun dismissSearch() { searchTarget = null }
 
+    /** SHELL（崩溃隔离）：true = 进入聊天不读库，消息列表强制为空。恢复时改回 false。 */
+    private val shellNoLoad = true
+
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
         // 展开请求是「这个会话里模型想看什么」，跟着会话走，不能带进另一个话题
@@ -761,7 +770,10 @@ class ChatViewModel(
 
         switchJob = viewModelScope.launch {
             try {
-            val conversation = repository.findConversation(id)
+                // SHELL（崩溃隔离）：进入聊天不读库 —— 消息列表强制为空。
+                // 恢复时把 shellNoLoad 改回 false（或删除本字段与 if 包裹）
+                if (!shellNoLoad) {
+                val conversation = repository.findConversation(id)
             if (generation != switchGeneration) return@launch
             if (conversation == null) {
                 newConversation()
@@ -826,6 +838,7 @@ class ChatViewModel(
                  */
                 enabledPresetIds = loadedPresetIds,
             )
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {

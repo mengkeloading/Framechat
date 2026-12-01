@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,7 @@ class HistoryViewModel(
      * 搜索框只是个入口按钮（点了进搜索页），抽屉本身没有过滤态。
      */
     val conversations: StateFlow<List<ConversationEntity>> = repository.observeConversations()
+        .catch { emptyList<ConversationEntity>() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
@@ -181,7 +183,7 @@ class HistoryViewModel(
 
     /** 首次启动播种内置预设。 */
     fun seedPresets() {
-        viewModelScope.launch { repository.reconcileBuiltInPresets() }
+        viewModelScope.launch { runCatching { repository.reconcileBuiltInPresets() } }
     }
 
     companion object {
