@@ -145,8 +145,6 @@ class ChatViewModel(
                     " consolidator=" + (consolidator != null)
             )
         }
-        // 标签库读取：查询失败只清空标签，不波及界面（viewModelScope 本身就是 SupervisorJob）
-        loadTags()
     }
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
@@ -755,10 +753,10 @@ class ChatViewModel(
 
 
     /**
-     * SHELL（绝对安全入口）：true = 进入聊天不读库。待拿到 last-crash.txt
-     * 定位真凶后再恢复为 false。
+     * SHELL（崩溃隔离）：true = 进入聊天不读库。根因（init 顺序 NPE）已修复，
+     * 恢复为 false 让聊天正常读库。
      */
-    private val shellNoLoad = true
+    private val shellNoLoad = false
 
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
@@ -4356,6 +4354,12 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
             }
         }
     }
+    // 必须放在所有属性声明之后：loadTags 触碰的 tags / tagsLoading 委托在 313 / 316 行，
+    // 放早了会在 init 期间同步执行到尚未初始化的委托（冷启动 NPE，黑匣子已证实）。
+    init {
+        loadTags()
+    }
+
 }
 
 private fun String.toConversationModeSafe(): ConversationMode =
@@ -4370,11 +4374,3 @@ private fun String.toConversationModeSafe(): ConversationMode =
  * `internal` 是为了能单测 —— 取整边界是最容易写错、又最不容易被发现的地方。
  */
 internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast(1)
-
-
-
-
-
-
-
-
