@@ -280,6 +280,11 @@ internal fun SettingsScreen(onBack: () -> Unit, modifier: Modifier, store: Setti
     val scope = rememberCoroutineScope()
     val repository = container.chatRepository
 
+    /** Key 保存失败必须弹 Toast：强退比「存不上」更难排查。 */
+    fun toastError(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /*
      * 回收站的 15 天自动清理：放在这里而不是 Application/WorkManager ——
      * 设置页是用户几乎必然会打开的地方，粒度又是"天"，启动时顺手跑一次足够。
@@ -1217,7 +1222,25 @@ internal fun SettingsScreen(onBack: () -> Unit, modifier: Modifier, store: Setti
             onConfirm = { value ->
                 dialog = null
                 keyDialogValue = ""
-                editProfile { it.copy(apiKeyEncrypted = if (ApiKey.normalize(value).isEmpty()) "" else store.encryptServiceKey(value), modelIds = emptyList(), modelContextWindows = emptyMap(), modelMetadata = emptyMap()) }
+                // Keystore 加密（同步 Binder 调用）不能留在主线程，也不能裸奔：
+                // 失败必须 Toast，绝不把异常交给上层崩进程
+                scope.launch {
+                    val encrypted = withContext(Dispatchers.IO) {
+                        runCatching { store.encryptServiceKey(value) }.getOrNull()
+                    }
+                    if (encrypted == null) {
+                        toastError(Res.get(R.string.api_profile_save_failed))
+                        return@launch
+                    }
+                    editProfile {
+                        it.copy(
+                            apiKeyEncrypted = encrypted,
+                            modelIds = emptyList(),
+                            modelContextWindows = emptyMap(),
+                            modelMetadata = emptyMap(),
+                        )
+                    }
+                }
             },
         )
 
@@ -4249,10 +4272,15 @@ private fun VoiceApiPage(
 ) {
     val config = stored.voiceApi
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var dialog by remember { mutableIntStateOf(0) }
 
     fun save(updated: com.simplechat.app.data.VoiceApiConfig) {
         scope.launch { runCatching { store.setVoiceApi(updated) } }
+    }
+
+    fun toastError(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     SettingsCard {
@@ -4434,8 +4462,17 @@ private fun VoiceApiPage(
                 dialog = 0
                 val trimmed = value.trim()
                 if (trimmed.isNotEmpty()) {
-                    val encrypted = runCatching { store.encryptServiceKey(trimmed) }.getOrNull()
-                    if (encrypted != null) save(config.copy(apiKeyEncrypted = encrypted))
+                    // 空 Key = 清除；非空必须加密成功才落库，失败 Toast（不崩）
+                    scope.launch {
+                        val encrypted = withContext(Dispatchers.IO) {
+                            runCatching { store.encryptServiceKey(trimmed) }.getOrNull()
+                        }
+                        if (encrypted == null) {
+                            toastError(Res.get(R.string.api_profile_save_failed))
+                        } else {
+                            save(config.copy(apiKeyEncrypted = encrypted))
+                        }
+                    }
                 }
             },
         )

@@ -133,8 +133,14 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
 
     suspend fun finish() {
         if (apiKey.isNotBlank()) {
-            settingsStore.setProvider(ProviderKind.DEEPSEEK.name, ProviderKind.DEEPSEEK.defaultBaseUrl, selectedModel)
-            settingsStore.setApiKey(apiKey)
+            runCatching {
+                settingsStore.setProvider(ProviderKind.DEEPSEEK.name, ProviderKind.DEEPSEEK.defaultBaseUrl, selectedModel)
+                settingsStore.setApiKey(apiKey)
+            }.onFailure { error ->
+                android.widget.Toast.makeText(
+                    context, error.userMessage(), android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
         }
         settingsStore.setAccentColor(selectedTheme.name)
         settingsStore.setOnboardingComplete()
@@ -168,7 +174,9 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
         } else scope.launch {
             busy = true
             error = null
-            val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, apiKey.trim())
+            val result = runCatching {
+                chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, apiKey.trim())
+            }.fold(onSuccess = { it }, onFailure = { Result.failure(it) })
             busy = false
             if (result.isSuccess) next() else error = context.getString(R.string.onboarding_key_rejected)
         }
