@@ -2,7 +2,6 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -16,15 +15,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 
 /**
- * 极简聊天页：只读 ChatViewModel 的公开状态，渲染消息流 + 输入栏。
- * 旧 ChatScreen 的壁纸 / 语音 / 搜索 / 多选等能力暂不接入。
+ * 极简聊天页（调试期）：只读 ChatViewModel 的公开状态，静态渲染。
+ * 消息列表 / 输入栏 / Markdown 全部停用 —— 目标是不崩，进设置页读 last-crash.txt。
+ * 定位真凶后逐项恢复。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,7 +33,6 @@ fun MinimalChatScreen(
     constrainContentWidth: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val inputState = remember { TextFieldState() }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -58,25 +53,10 @@ fun MinimalChatScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (vm.messages.isEmpty()) {
-                EmptyState(modifier = Modifier.fillMaxSize())
-            } else {
-                MinimalMessageList(
-                    messages = vm.messages,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            MinimalInputBar(
-                textFieldState = inputState,
-                isStreaming = vm.isStreaming,
-                onSend = {
-                    val text = inputState.text.toString()
-                    if (text.isNotBlank()) {
-                        vm.send(text)
-                        inputState.setTextAndPlaceCursorAtEnd("")
-                    }
-                },
-                onStop = { vm.stop() },
+            Text(
+                text = "调试模式：聊天内容已停用，请到设置页查看崩溃日志",
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }

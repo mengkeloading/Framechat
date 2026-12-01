@@ -574,13 +574,16 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch {
-            settingsStore.flow.collect { value ->
-                stored = value
-                applyStored(value)
+            // 设置流异常不能裸奔（applyStored 解析模型元数据等都可能抛）
+            runCatching {
+                settingsStore.flow.collect { value ->
+                    stored = value
+                    applyStored(value)
+                }
             }
         }
         viewModelScope.launch {
-            repository.observePresets().collect { presets = it }
+            runCatching { repository.observePresets().collect { presets = it } }
         }
 
         /*
@@ -595,14 +598,16 @@ class ChatViewModel(
          * 放在前面会读到还没赋值的委托（真机表现为启动即 NPE）。
          */
         viewModelScope.launch {
-            var weights = emptyMap<String, MessageWeight>()
-            snapshotFlow { StatsInput(messages.toList(), settings, presets, compaction) }
-                .collectLatest { input ->
-                    delay(ContextStatsDebounceMs)
-                    val (stats, currentWeights) = withContext(Dispatchers.Default) { computeContextStats(input, weights) }
-                    weights = currentWeights
-                    contextStats = stats
-                }
+            runCatching {
+                var weights = emptyMap<String, MessageWeight>()
+                snapshotFlow { StatsInput(messages.toList(), settings, presets, compaction) }
+                    .collectLatest { input ->
+                        delay(ContextStatsDebounceMs)
+                        val (stats, currentWeights) = withContext(Dispatchers.Default) { computeContextStats(input, weights) }
+                        weights = currentWeights
+                        contextStats = stats
+                    }
+            }
         }
     }
 
@@ -747,10 +752,13 @@ class ChatViewModel(
 
 
 
+
+
     /**
-     * SHELL（崩溃隔离）：true = 进入聊天不读库。防御层就位后已恢复为 false。
+     * SHELL（绝对安全入口）：true = 进入聊天不读库。待拿到 last-crash.txt
+     * 定位真凶后再恢复为 false。
      */
-    private val shellNoLoad = false
+    private val shellNoLoad = true
 
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
