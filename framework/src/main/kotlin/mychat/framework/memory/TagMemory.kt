@@ -136,9 +136,14 @@ object Tagger {
         }
 
         val mainName = TagNameSanitizer.extract(inputText)
+        // 同名强制合并：候选词与现有标签名完全一致（忽略大小写）→ 直接归入老标签，跳过 embedding
+        val sameNameTag = mainName?.let { name ->
+            tags.firstOrNull { it.name.equals(name, ignoreCase = true) && it.status == "active" }
+        }
         val best = tags.maxByOrNull { cosine(query, it.vector) }
         val main = when {
             mainName == null -> TagDecision.Skip(0f, "no_info")
+            sameNameTag != null -> TagDecision.Assign(sameNameTag.id, 1.0f)
             best != null && cosine(query, best.vector) >= mainMergeMin ->
                 TagDecision.Assign(best.id, cosine(query, best.vector))
             tags.size >= maxTags -> TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)

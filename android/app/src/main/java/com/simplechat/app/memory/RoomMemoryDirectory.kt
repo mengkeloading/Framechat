@@ -31,7 +31,7 @@ class RoomMemoryDirectory(
                 )
             }
             .sortedByDescending { it.strength }
-            .distinctBy { it.id }
+            .distinctBy { it.name.lowercase() }
             .take(limit)
     }
 }

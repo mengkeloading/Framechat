@@ -94,6 +94,7 @@ class TagMemoryService(
                 LayeredRecall.MISS -> return null
                 LayeredRecall.MENTION -> {
                     // 只记得名字：列出来让用户点名，不假装还记得细节
+                    result.hits.forEach { recalledTagIds.add(it.tagId) }
                     val names = result.hits.joinToString(" / ") { "「" + it.tagName + "」" }
                     return "【回忆】（背景资料，不是当前任务）\n" +
                         "还提到过：" + names + "\n（要看哪个，说它的名字）"
@@ -101,6 +102,7 @@ class TagMemoryService(
             }
 
             var hit = result.first ?: return null
+            recalledTagIds.add(hit.tagId)
             /*
              * 原话要查库（suspend），而检索本身是纯函数 —— 摘要缺失时在这里补一次，
              * 只补命中的那一个标签，不扫全表。
@@ -143,6 +145,9 @@ class TagMemoryService(
 
         /** 上一轮 Input 的向量（VM 暂存）：突变检测用，下一轮打标时消费。 */
         private var lastInputVector: FloatArray? = null
+
+        /** 本轮召回命中的标签 id：turnDecay 不衰减已召回的标签。 */
+        private val recalledTagIds = mutableSetOf<String>()
 
         /** 本轮标签与上一轮不同 → 记一次共现。 */
         private suspend fun linkFromPrevious(tagId: String) {
@@ -193,57 +198,44 @@ class TagMemoryService(
         override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): List<String> {
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
-                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot,
-                mainMergeMin = 0.75f
-            )
-            // 同名强制合并：候选词与现有标签名完全一致（忽略大小写）→ 直接归入老标签
-            val effectivePlan = if (plan.main is TagDecision.Create) {
-                val create = plan.main as TagDecision.Create
-                val sameName = snapshot.firstOrNull {
-                    it.name.equals(create.name, ignoreCase = true) && it.status == "active"
-                }
-                if (sameName != null) {
-                    log("tag:merge_by_name name=\"" + create.name + "\" -> id=" + sameName.id.take(8))
-                    plan.copy(main = TagDecision.Assign(sameName.id, create.score))
-                } else plan
-            } else plan
+                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
                 val now = System.currentTimeMillis()
                 val tagIds = mutableListOf<String>()
-                when (effectivePlan.main) {
+                when (plan.main) {
                     is TagDecision.Assign -> {
-                        val id = effectivePlan.main.tagId
+                        val id = plan.main.tagId
                         writeMessageTag(messageId, id, now)
                         userMessageId?.let { writeMessageTag(it, id, now) }
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
-                        log("tag:assign id=" + id + " score=" + fmt(effectivePlan.main.score))
+                        log("tag:assign id=" + id + " score=" + fmt(plan.main.score))
                         moveCentroid(id, query)
                         rememberRecent(id, userMessageId ?: messageId, text)
                         tagIds.add(id)
                     }
                     is TagDecision.Create -> {
                         val id = UUID.randomUUID().toString()
-                        tags.insert(TagEntity(id, effectivePlan.main.name, null, encode(query), now, now))
+                        tags.insert(TagEntity(id, plan.main.name, null, encode(query), now, now))
                         rememberRecent(id, userMessageId ?: messageId, text)
                         writeMessageTag(messageId, id, now)
                         userMessageId?.let { writeMessageTag(it, id, now) }
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
-                        val score = if (effectivePlan.main.reason == "first") {
+                        val score = if (plan.main.reason == "first") {
                             "none"
                         } else {
-                            fmt(effectivePlan.main.score)
+                            fmt(plan.main.score)
                         }
                         log(
-                            "tag:new name=\"" + effectivePlan.main.name + "\" score=" + score +
+                            "tag:new name=\"" + plan.main.name + "\" score=" + score +
                                 " total=" + (snapshot.size + 1) +
-                                (effectivePlan.main.reason?.let { " reason=" + it } ?: "")
+                                (plan.main.reason?.let { " reason=" + it } ?: "")
                         )
                         tagIds.add(id)
                     }
                     is TagDecision.Skip -> {
                         clearMessageTag(messageId)
-                        log("tag:skip score=" + fmt(effectivePlan.main.score) + " reason=" + effectivePlan.main.reason)
+                        log("tag:skip score=" + fmt(plan.main.score) + " reason=" + plan.main.reason)
                     }
                     is TagDecision.LimitReached -> {
                         clearMessageTag(messageId)
@@ -252,7 +244,7 @@ class TagMemoryService(
                 }
                 val mainId = tagIds.firstOrNull()
                 if (mainId != null) {
-                    (effectivePlan.sub as? SubDecision.Link)?.takeIf { it.tagId != mainId }?.let { link ->
+                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != mainId }?.let { link ->
                         writeMessageTag(messageId, link.tagId, now)
                         userMessageId?.let { writeMessageTag(it, link.tagId, now) }
                         runCatching { links?.link(mainId, link.tagId, now) }
@@ -260,9 +252,9 @@ class TagMemoryService(
                         tagIds.add(link.tagId)
                     }
                     // 话题突变：切断对上一轮标签的继承链；同话题才记共现
-                    if (!effectivePlan.mutated) linkFromPrevious(mainId)
+                    if (!plan.mutated) linkFromPrevious(mainId)
                     // 历史取代：话题切换且新标签强度 > 旧标签强度 × 1.5 → 旧标签 superseded
-                    if (effectivePlan.mutated && lastTagId != null && lastTagId != mainId) {
+                    if (plan.mutated && lastTagId != null && lastTagId != mainId) {
                         checkSuperseded(lastTagId!!, mainId, now)
                     }
                     lastTagId = mainId
@@ -275,7 +267,7 @@ class TagMemoryService(
                     val currentStr = TagStrength.current(tag, now)
                     if (tag.status == "superseded") {
                         supersededEntries.add(tag.name + "(strength=" + fmt(currentStr) + ")")
-                    } else if (tag.id != mainId) {
+                    } else if (tag.id != mainId && tag.id !in recalledTagIds) {
                         val decayed = currentStr * TagStrength.turnDecay(currentStr)
                         if (decayed < currentStr - 0.001f) {
                             tags.updateStrength(
@@ -296,7 +288,7 @@ class TagMemoryService(
                 }
                 // 新标签也加入 active
                 if (mainId != null) {
-                    val mainTag = effectivePlan.main
+                    val mainTag = plan.main
                     val mainName = when (mainTag) {
                         is TagDecision.Assign -> snapshot.firstOrNull { it.id == mainTag.tagId }?.name
                         is TagDecision.Create -> mainTag.name

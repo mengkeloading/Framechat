@@ -230,6 +230,33 @@ class TagMemoryFlowTest {
     }
 
     @Test
+    fun sameNameDifferentCaseMergesToOneTag() = runTest {
+        seedMessages("u1", "a1")
+        seedMessages("u2", "a2")
+
+        // First turn: "Kotlin" → creates tag
+        val turn1 = service.begin("Kotlin 协程", 0)!!
+        val tagIds1 = turn1.tag("a1", "u1")
+        assertEquals(1, tagIds1.size)
+        val tagId1 = tagIds1.first()
+
+        // Second turn: "kotlin" (lowercase) → should merge to same tag, not create new
+        val turn2 = service.begin("kotlin 协程", 0)!!
+        val tagIds2 = turn2.tag("a2", "u2")
+        assertEquals(1, tagIds2.size)
+        val tagId2 = tagIds2.first()
+
+        assertEquals(
+            "同名不同大小写应合并到同一个 tag id",
+            tagId1, tagId2
+        )
+        assertEquals(
+            "库里只应有一个 Kotlin 标签",
+            1, db.tagDao().count()
+        )
+    }
+
+    @Test
     fun reloadKeepsTagId() = runTest {
         seedMessages("u1", "a1")
         val tagIds = service.begin("我在做 MyChat 这个 App", 0)!!.tag("a1", "u1")
