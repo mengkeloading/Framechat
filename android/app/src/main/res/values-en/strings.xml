@@ -1076,6 +1076,20 @@
     <string name="theme_text_switch_to_light">Switch to light preview</string>
     <string name="theme_text_switch_to_dark">Switch to dark preview</string>
     <string name="theme_text_color_value">Current preview text color</string>
+    <string name="ai_optimized_input">✨ AI optimized input</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="mode">Mode</string>
+    <string name="reasoning_section">Reasoning</string>
+    <string name="tool_section">Tools</string>
+    <string name="tool_open_pages">Opened %1$d pages</string>
+    <string name="tool_find_patterns">Found %1$d patterns</string>
+    <string name="tool_read_links">Read %1$d links</string>
+    <string name="conversation_settings_title">Conversation settings</string>
+    <string name="no_tags">No tags yet</string>
+    <string name="tag_strength_format">Strength %.2f · L%d</string>
+    <string name="compress">Compress</string>
+    <string name="mode_selection_title">Choose mode</string>
+    <string name="model_selection_title">Choose model</string>
 </resources>
 
 

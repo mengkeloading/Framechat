@@ -78,7 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.simplechat.app.App
 import com.simplechat.app.R
 import com.simplechat.app.db.ConversationEntity
-import com.simplechat.app.ui.chat.ChatScreen
+import com.simplechat.app.ui.chat.MinimalChatScreen
 import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.HorizontalScrollRegions
 import com.simplechat.app.ui.common.AppConfirmDialog
@@ -495,7 +495,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                 }
                             }
                             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                                ChatScreen(
+                                MinimalChatScreen(
                                     vm = chatViewModel,
                                     onOpenDrawer = {
                                         if (wideChatLayout) {

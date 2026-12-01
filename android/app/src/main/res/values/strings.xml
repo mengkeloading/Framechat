@@ -1086,6 +1086,20 @@
     <string name="theme_text_switch_to_light">切换至浅色预览</string>
     <string name="theme_text_switch_to_dark">切换至深色预览</string>
     <string name="theme_text_color_value">当前预览文字色</string>
+    <string name="ai_optimized_input">✨ AI 已优化输入</string>
+    <string name="read_aloud">朗读</string>
+    <string name="mode">模式</string>
+    <string name="reasoning_section">思考</string>
+    <string name="tool_section">工具调用</string>
+    <string name="tool_open_pages">已浏览 %1$d 个网页</string>
+    <string name="tool_find_patterns">页内查找 %1$d 处</string>
+    <string name="tool_read_links">阅读了 %1$d 个链接</string>
+    <string name="conversation_settings_title">对话设置</string>
+    <string name="no_tags">暂无标签</string>
+    <string name="tag_strength_format">强度 %.2f · L%d</string>
+    <string name="compress">压缩</string>
+    <string name="mode_selection_title">选择模式</string>
+    <string name="model_selection_title">选择模型</string>
 </resources>
 
 

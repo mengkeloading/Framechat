@@ -879,3 +879,26 @@ private val ViewerText = Color(0xFFEDEDED)
 
 /** 次要文字（尺寸、大小）。 */
 private val ViewerTextDim = ViewerText.copy(alpha = 0.62f)
+
+
+/** 面板内的小节标题。 */
+@Composable
+fun PanelSectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.processText,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
+    }
+}

@@ -2,6 +2,15 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -16,13 +25,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.R
+import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.AppShadow
+import com.simplechat.app.ui.common.MotionEasing
+import com.simplechat.app.ui.theme.GlassForeground
+import com.simplechat.app.ui.theme.floatingGlassBackground
+import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -263,4 +294,129 @@ internal fun scrollBarItemPosition(index: Int, offset: Int, extent: Int, viewpor
     val start = offset - leadingPadding
     val length = (extent + leadingPadding).coerceAtLeast(1)
     return index + ((viewportEdge - start).toFloat() / length).coerceIn(0f, 1f)
+}
+
+@Composable
+internal fun BackToBottomButton(
+    visible: Boolean,
+    generating: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GlassForeground(InterfaceControl.SCROLL_BUTTON) {
+        val colors = LocalChatColors.current
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(120)) +
+                scaleIn(initialScale = 0.85f, animationSpec = tween(180, easing = MotionEasing)),
+            exit = fadeOut(tween(90)) +
+                scaleOut(targetScale = 0.85f, animationSpec = tween(120)),
+            modifier = modifier,
+        ) {
+            /*
+             * 外层只负责"尺寸恒定为 32dp"。环画在它里面、但**不裁剪**，
+             * 于是可以压到按钮边上；节点尺寸不变，环出现/消失时按钮落点一动不动。
+             */
+            Box(modifier = Modifier.size(32.dp)) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .shadow(
+                            elevation = AppShadow.RaisedElevation,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = AppShadow.FloatingAmbient,
+                            spotColor = AppShadow.FloatingSpot,
+                        )
+                        .clip(CircleShape)
+                        .floatingGlassBackground(colors.card, InterfaceControl.SCROLL_BUTTON)
+                        .border(1.dp, colors.outline, CircleShape)
+                        .clickable(onClick = onClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ArrowDown,
+                        contentDescription = stringResource(R.string.chat_scroll_bottom),
+                        tint = colors.processText,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+
+                /*
+                 * 环是**后面那个兄弟** → 画在按钮上层。
+                 * 这一条是"能压住按钮边缘"的前提，见 [GeneratingRing]。
+                 * 它没有手势修饰符，不会挡住按钮的点击。
+                 */
+                if (generating) {
+                    GeneratingRing(Modifier.matchParentSize())
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 进度环的几何。
+ *
+ * [RingOffset] 是环的**中心线**相对按钮边缘的外移量：
+ * - `0` = 中心线正好压在边缘上（里侧一半压在按钮上、外侧一半露出来）
+ * - 正值 = 往外让开（越大越松）
+ * - 负值 = 往里压得更深
+ *
+ * 现在取 `0`：**不留空隙，且有一半压在按钮沿上** —— 环看着是"长在按钮边上"的。
+ */
+private val RingOffset = 0.dp
+private val RingStroke = 2.dp
+
+/** 进度环转一圈的时间。和 Material 的不确定进度环一个量级 —— 不慌不忙。 */
+private const val RingSpinMs = 1100
+
+/**
+ * 生成中：一圈转动的进度环，画在按钮的**上层**。
+ *
+ * ### 两个几何上的坎
+ *
+ * 1. **节点尺寸必须是按钮那一份（32dp）。** 把盒子撑大再把按钮居中，盒子的右下角
+ *    是钉在屏幕上的，按钮就会跟着往左上挪 —— 环一出现按钮跳一下。所以这里用
+ *    `matchParentSize()`，环靠 `DrawScope` 默认**不裁剪**画到节点外面去。
+ * 2. **必须画在按钮的后面那个兄弟位**（见调用处）。画在下面的话，按钮不透明的底
+ *    和描边会把环压住，"压着按钮边缘"就做不到，只能往外让 —— 看着就是"有空隙"。
+ *
+ * 画法是「一圈淡色轨道 + 一段约 90° 的实色弧」：轨道让"环"始终完整，
+ * 弧负责转。只画弧的话视觉上是一小段线在绕圈，读起来不像"进度"。
+ */
+@Composable
+private fun GeneratingRing(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    val transition = rememberInfiniteTransition(label = "generatingRing")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(RingSpinMs, easing = LinearEasing)),
+        label = "generatingRingAngle",
+    )
+    val density = LocalDensity.current
+    val offset = with(density) { RingOffset.toPx() }
+    val stroke = with(density) { RingStroke.toPx() }
+
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension / 2f + offset
+        val center = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(
+            color = color.copy(alpha = 0.18f),
+            radius = radius,
+            center = center,
+            style = Stroke(width = stroke),
+        )
+        drawArc(
+            color = color,
+            startAngle = angle,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+    }
 }
