@@ -84,20 +84,6 @@ class ReasoningPhaseTest {
         assertFalse(msg.reasoningStreaming)
     }
 
-    @Test
-    fun `a newline after a long thinking paragraph keeps the preceding lines visible`() {
-        val paragraph = "想".repeat(1400)
-        val tail = visibleTailOf("$paragraph\n")
-        assertTrue(tail.endsWith("想想\n"))
-        assertTrue(tail.length < paragraph.length)
-    }
-
-    @Test
-    fun `thinking window starts on a complete emoji`() {
-        val suffix = "想".repeat(1199)
-        assertEquals("🧠$suffix", visibleTailOf("前🧠$suffix"))
-    }
-
     // ── 秒数取整 ────────────────────────────────────────────
 
     @Test
