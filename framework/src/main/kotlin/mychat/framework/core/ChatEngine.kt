@@ -47,11 +47,16 @@ sealed interface TurnResult {
  * 一轮对话的编排：钩子 A → 组包 → 流式 → 工具循环 → 钩子 B。
  * 不做持久化、不做 UI 状态机 —— 这两件事属于 App。
  */
+/** 工具结果因参数残缺回传 `{"INVALID_JSON": raw}` 的前缀（B19 判定依据）。 */
+private const val INVALID_JSON_PREFIX = """{"INVALID_JSON":"""
+
 class ChatEngine(
     private val dispatcher: ModuleDispatcher,
     private val builder: RequestBuilder,
     private val transport: ChatTransport,
-    private val tools: ToolRunner
+    private val tools: ToolRunner,
+    /** 测试接缝：工具结果消息构造完成后回调（含 isError）。 */
+    private val onToolMessage: ((Message) -> Unit)? = null,
 ) {
 
     fun runTurn(
@@ -135,7 +140,9 @@ class ChatEngine(
                 } catch (e: Exception) {
                     ErrorMapper.mapJsError(e.message)
                 }
-                transcript += Message("tool", result, call.id)
+                val toolMessage = Message("tool", result, call.id, isError = result.startsWith(INVALID_JSON_PREFIX))
+                onToolMessage?.invoke(toolMessage)
+                transcript += toolMessage
             }
         }
     }

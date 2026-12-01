@@ -1,6 +1,7 @@
 package mychat.framework
 
 import mychat.framework.core.TurnResult
+import mychat.framework.hook.Message
 import mychat.framework.json.JsonValue
 import mychat.framework.json.parseJson
 import mychat.framework.sim.Simulator
@@ -96,6 +97,7 @@ fun main() {
     check("tool: 工具轮次后得到最终 Reply", r7.turn is TurnResult.Reply, "实际 ${r7.turn::class.simpleName}")
     eq("tool: 最终正文来自第 2 轮", "你好，世界", (r7.turn as? TurnResult.Reply)?.text)
     eq("tool: 工具被调用 1 次", 1, r7.tools?.callCount)
+    eq("tool: 正常工具结果 isError=false", false, r7.toolMessages.firstOrNull()?.isError)
     eq("tool: 调用的是 test_tool", "test_tool", r7.tools?.calls?.firstOrNull()?.name)
     eq("tool: 带 tool_calls 的轮次 B 侧未改写(rewritten=false)", false, r7.report.rewritten)
     check("tool: 带 tool_calls 后 OutputReport 仍非空(③⑥⑦)", !r7.report.turnId.isNullOrBlank())
@@ -128,6 +130,7 @@ fun main() {
     check("tool_error: 下一轮请求出现 role=tool 消息", toolMsg != null)
     check("tool_error: tool 消息含 INVALID_JSON 标记", toolMsg?.str("content")?.contains("INVALID_JSON") == true, "content=" + toolMsg?.str("content"))
     check("tool_error: tool 消息回传了残缺原始参数", toolMsg?.str("content")?.contains(brokenArgs) == true, "content=" + toolMsg?.str("content"))
+    eq("tool_error: tool 消息 Message.isError == true", true, r9.toolMessages.firstOrNull()?.isError)
     // 4）OutputReport 记录了 tool_error 状态
     eq("tool_error: OutputReport.toolErrors 记了残缺参数", listOf(brokenArgs), r9.report.toolErrors)
 

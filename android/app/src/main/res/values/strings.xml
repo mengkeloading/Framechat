@@ -687,6 +687,13 @@
     <string name="msg_variant_next">下一个版本</string>
     <string name="msg_edit_title">修改回复</string>
     <string name="msg_save_and_send">保存并发送</string>
+    <!-- I4：输入处理折叠区 -->
+    <string name="input_fold_title">输入处理</string>
+    <string name="input_fold_original">显示原话</string>
+    <string name="input_fold_processed">实际发送</string>
+    <string name="input_fold_suppressed">有注入被抑制</string>
+    <string name="input_fold_no_report">本轮无注入记录</string>
+    <string name="revoke_input">撤回并重发</string>
     <string name="msg_index_no_messages">暂无消息</string>
 
     <!-- ── 过程面板（ProcessPanel.kt） ─────────────────────────── -->

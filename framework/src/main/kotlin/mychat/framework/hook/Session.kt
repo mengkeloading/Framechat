@@ -52,7 +52,9 @@ data class Message(
     val role: String,
     val content: String,
     val toolCallId: String? = null,
-    val toolCalls: List<ToolCallRef> = emptyList()
+    val toolCalls: List<ToolCallRef> = emptyList(),
+    /** 工具结果因参数残缺回传 INVALID_JSON（B19）。框架内部状态：不进 toJson（OpenAI 无此字段）；Anthropic 通道由 App 侧映射 is_error。 */
+    val isError: Boolean = false
 ) {
     fun toJson(): JsonValue = JsonValue.of(
         "role" to JsonValue.Str(role),

@@ -1,5 +1,8 @@
 package mychat.framework.hook
 
+import mychat.framework.entity.InputReport
+import mychat.framework.port.InputStoragePort
+
 /**
  * 一轮对话里的钩子入口。
  *
@@ -15,6 +18,8 @@ class HookRunner(
     private val onFormatCheck: ((FormatCheckResult) -> Unit)? = null,
     /** 调试日志回调。 */
     private val onDebug: ((String) -> Unit)? = null,
+    /** A 侧输入明细存储端口（依赖倒置；未注入时 recordProcessingIfNeeded 为空操作）。 */
+    private val inputStorage: InputStoragePort? = null,
 ) {
 
     /** 兼容入口：只给一个 JsExecutor 时，等价于只注册了 js 引擎。 */
@@ -91,6 +96,22 @@ class HookRunner(
             traceLog += dispatcher.traces
         }
         return withBlocks(result, text, intentText, memoryText, profileText, personaText)
+    }
+
+    /**
+     * A 侧处理报告（假实现：真实明细待 I3 后续接入）。
+     * 不落库 —— App 侧持有内存实例，重启后明细显示「未记录」。
+     */
+    fun inputReport(session: HookSession): InputReport =
+        InputReport(turnId = "", sections = emptyList(), suppressed = false)
+
+    /**
+     * A 侧落库骨架：处理明细经 [InputStoragePort] 写入（真实落库由 App 侧实现）。
+     * 仅当处理结果与原文不同时记录 —— 没变化就没有折叠可言。
+     */
+    fun recordProcessingIfNeeded(messageId: String, original: String, processed: String?) {
+        if (processed.isNullOrBlank() || processed == original) return
+        inputStorage?.saveProcessing(messageId, original, processed)
     }
 
     /**

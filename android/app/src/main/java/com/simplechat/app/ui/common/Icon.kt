@@ -482,6 +482,22 @@ object AppIcons {
         }
     }
 
+    /** 撤回（Lucide: undo）。 */
+    val Undo: ImageVector by lazy {
+        vector("Undo") {
+            stroke {
+                moveTo(9f, 14f)
+                lineToRelative(-5f, -5f)
+                lineToRelative(5f, -5f)
+                moveTo(4f, 9f)
+                horizontalLineToRelative(10.5f)
+                arcToRelative(5.5f, 5.5f, 0f, false, true, 5.5f, 5.5f)
+                arcToRelative(5.5f, 5.5f, 0f, false, true, -5.5f, 5.5f)
+                horizontalLineTo(11f)
+            }
+        }
+    }
+
     /** 余额（Lucide: credit-card） */
     val Wallet: ImageVector by lazy {
         vector("Wallet") {

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -294,12 +295,14 @@ class ChatViewModel(
     var isStreaming by mutableStateOf(false)
         private set
 
-    var imageSkipNotice by mutableStateOf<String?>(null)
-        private set
     private var showImageSkipNotice = true
     private var skippedNoVision = 0
     private var skippedUnreadable = 0
     private var skippedUnsupportedFiles = 0
+
+    /** I4：折叠区数据（messageId → 实际发送文本）；内存即时、DB 持久化。 */
+    val inputFolds = mutableStateMapOf<String, String>()
+    val inputReports = mutableStateMapOf<String, mychat.framework.entity.InputReport>()
 
     var retrySkipNotice by mutableStateOf<String?>(null)
         private set
@@ -310,18 +313,30 @@ class ChatViewModel(
         viewModelScope.launch { settingsStore.muteRetrySkipNotice() }
     }
 
-    fun dismissImageSkipNotice() { imageSkipNotice = null }
-    fun neverRemindImageSkip() {
-        showImageSkipNotice = false
-        imageSkipNotice = null
-        viewModelScope.launch {
-            try { settingsStore.setShowImageSkipNotice(false) }
-            catch (error: kotlinx.coroutines.CancellationException) { throw error }
-            catch (error: Exception) {
-                showImageSkipNotice = true
-                banner = error.userMessage()
-            }
+    /** I2：附件被跳过时构造 Notice（计数随后清零）；无跳过或被设置关闭时 null。 */
+    fun attachmentsSkippedNotice(): mychat.framework.entity.Notice? {
+        val total = skippedNoVision + skippedUnreadable + skippedUnsupportedFiles
+        if (total == 0 || !showImageSkipNotice) return null
+        val reason = when {
+            skippedUnsupportedFiles > 0 -> mychat.framework.entity.Notice.AttachmentsSkipped.Reason.UNSUPPORTED
+            skippedUnreadable > 0 -> mychat.framework.entity.Notice.AttachmentsSkipped.Reason.UNREADABLE
+            else -> mychat.framework.entity.Notice.AttachmentsSkipped.Reason.NO_VISION
         }
+        skippedNoVision = 0
+        skippedUnreadable = 0
+        skippedUnsupportedFiles = 0
+        return mychat.framework.entity.Notice.AttachmentsSkipped(reason, total)
+    }
+
+    /** I4：撤回本轮输入处理 —— 当前处理版本作废，原话重发。 */
+    fun revokeInput(messageId: String) {
+        val original = messages.firstOrNull { it.id == messageId && it.role == MessageRole.USER } ?: return
+        viewModelScope.launch {
+            repository.deactivateInputProcessing(messageId)
+            inputFolds.remove(messageId)
+            inputReports.remove(messageId)
+        }
+        send(original.content)
     }
 
     var banner by mutableStateOf<String?>(null)
@@ -582,7 +597,6 @@ class ChatViewModel(
         ttsVoiceName = value.ttsVoiceName
         autoReadAloud = value.autoReadAloud
         showImageSkipNotice = value.showImageSkipNotice
-        if (!showImageSkipNotice) imageSkipNotice = null
         officialAsr = DeepSeekAsr.configFor(value.providerId, value.baseUrl, value.apiKey)
         officialTts = if (DeepSeekTts.isOfficialTtsVoiceAvailable(value.providerId, value.apiKey)) {
             DeepSeekTts.Config(value.apiKey)
@@ -687,7 +701,6 @@ class ChatViewModel(
         // 展开请求是「这个会话里模型想看什么」，跟着会话走，不能带进另一个话题
         pendingExpands = emptyList()
         searchTarget = targetMessageId?.let { SearchTarget(it, query, ++searchRequest, reasoningMatch = reasoningMatch) }
-        imageSkipNotice = null
         retrySkipNotice = null
         stop()
         cancelCompaction()
@@ -797,7 +810,6 @@ class ChatViewModel(
         compaction = null
         messages.clear()
         banner = null
-        imageSkipNotice = null
         retrySkipNotice = null
         switching = false
         settings = settings.copy(systemPrompt = "")
@@ -990,7 +1002,6 @@ class ChatViewModel(
 
         if (compacting) cancelCompaction()
         banner = null
-        imageSkipNotice = null
 
         // 超长输入：不清输入框、不发请求，直接提醒
         val estTokens = mychat.framework.hook.TokenBudget.estimate(text)
@@ -1025,6 +1036,7 @@ class ChatViewModel(
                 pendingRouteScore = null
                 var localReply: String? = null
                 var memoryTurn: mychat.framework.memory.MemoryTurn? = null
+                var hookReport: mychat.framework.entity.InputReport? = null
                 if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
                     // 记忆目前挂在 A 钩子的注入块上，没有模块就没有注入机会
                     com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
@@ -1184,15 +1196,22 @@ class ChatViewModel(
                         is HookAResult.Pass -> pendingHookAText = hookA.text.takeIf { it != text }
                     }
                     recordHookTrace()
+                    hookReport = hookRunner.inputReport(hookSession)
                 }
 
                 val user = repository.appendUserMessage(conversationId, text, attachments)
+                if (pendingHookAText != null) {
+                    // I3：落库后才拿得到真实 messageId；原文即落库 content，处理文本只进请求
+                    repository.recordInputProcessing(user.id, text, pendingHookAText)
+                    inputFolds[user.id] = pendingHookAText
+                    hookReport?.let { inputReports[user.id] = it }
+                }
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
                 onPersisted()
                 // 首条用户消息会触发库里自动命名，顶栏同步一次
                 currentConversationTitle = repository.findConversation(conversationId)?.title
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
-                messages += user
+                messages += attachmentsSkippedNotice()?.let { user.copy(notice = it) } ?: user
                 // 用户否定的是本轮**之前**那条回答；本轮的空回复还没建，不会误取
                 penalizeIfNegative(text, user.id)
 
@@ -1349,7 +1368,6 @@ class ChatViewModel(
         val headers = providerKind.headersFor(openCodeSessionId)
         val selectedApiStyle = apiStyle
         banner = null
-        imageSkipNotice = null
         compactJob = viewModelScope.launch {
             try {
                 compactHistory(conversationId, model, baseUrl, apiKey, headers, selectedApiStyle)
@@ -3967,14 +3985,6 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
         // 字节读回 + 图片按真实内容校正（格式不收的转码、坏图丢掉）。见 ApiImage
         val (prepared, unreadable) = repository.prepareRequestAttachments(filtered)
         skippedUnreadable += unreadable
-        if (showImageSkipNotice) {
-            imageSkipNotice = when {
-                skippedUnsupportedFiles > 0 -> Res.get(R.string.attachments_skipped_unsupported, skippedUnsupportedFiles)
-                skippedUnreadable > 0 -> Res.get(R.string.images_skipped_unreadable, skippedUnreadable)
-                skippedNoVision > 0 -> Res.get(R.string.images_skipped_no_vision, skippedNoVision)
-                else -> null
-            }
-        }
         return prepared
     }
 

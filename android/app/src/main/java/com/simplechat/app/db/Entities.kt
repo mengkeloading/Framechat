@@ -317,3 +317,23 @@ data class AttachmentRefEntity(
     val path: String,
     val conversationId: String,
 )
+
+/**
+ * A 侧处理的文本对：用户原话 + 处理后的输入。
+ *
+ * 折叠区读 processedText，撤回时按 originalText 重发。
+ * 多版本：每次处理写一行，isActive 标记当前版本。
+ */
+@Entity(
+    tableName = "message_input_processing",
+    primaryKeys = ["messageId", "version"],
+    indices = [Index(value = ["messageId"])],
+)
+data class MessageInputProcessingEntity(
+    val messageId: String,
+    val version: Int,
+    val originalText: String,
+    val processedText: String,
+    val processedAt: Long,
+    val isActive: Boolean,
+)

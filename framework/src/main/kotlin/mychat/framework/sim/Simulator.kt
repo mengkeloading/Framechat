@@ -10,6 +10,7 @@ import mychat.framework.hook.HookSession
 import mychat.framework.hook.JsExecutor
 import mychat.framework.hook.ModuleDispatcher
 import mychat.framework.hook.ModulePackage
+import mychat.framework.hook.Message
 import mychat.framework.hook.UsageInference
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.session.CircuitBreakerState
@@ -54,11 +55,13 @@ class Simulator(
         val turnId = ids.next(conversationId)
         val transport = FakeTransport(rounds)
         val tools = FakeTools(toolResults)
+        val toolMessages = mutableListOf<Message>()
         val engine = ChatEngine(
             dispatcher = dispatcher,
             builder = RequestBuilder(source),
             transport = transport,
             tools = tools,
+            onToolMessage = { toolMessages += it },
         )
         val session = HookSession(
             id = conversationId,
@@ -82,6 +85,7 @@ class Simulator(
             requestBody = transport.requestBody,
             tools = tools,
             invocations = transport.invocations,
+            toolMessages = toolMessages.toList(),
         )
     }
 
@@ -102,4 +106,6 @@ data class SimResult(
     val tools: FakeTools? = null,
     /** 传输层被调用的次数（工具回环的轮数）。 */
     val invocations: Int = 0,
+    /** 工具结果消息（含 isError 标记），用于断言 B19。 */
+    val toolMessages: List<Message> = emptyList(),
 )

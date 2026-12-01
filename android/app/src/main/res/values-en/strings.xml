@@ -673,6 +673,13 @@
     <string name="msg_variant_next">Next version</string>
     <string name="msg_edit_title">Edit reply</string>
     <string name="msg_save_and_send">Save and send</string>
+    <!-- I4: input processing fold section -->
+    <string name="input_fold_title">Input processing</string>
+    <string name="input_fold_original">Shown as typed</string>
+    <string name="input_fold_processed">Actually sent</string>
+    <string name="input_fold_suppressed">Some injections suppressed</string>
+    <string name="input_fold_no_report">No injection record this turn</string>
+    <string name="revoke_input">Revoke and resend</string>
     <string name="msg_index_no_messages">No messages yet</string>
 
     <!-- ── Process panel ─────────────────────────────────────── -->

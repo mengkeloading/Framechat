@@ -20,6 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TagSummaryEntity::class,
         TagLinkEntity::class,
         MessageTagEntity::class,
+        MessageInputProcessingEntity::class,
     ],
     // v2：messages 从「槽位」改成「树」（slotIndex → parentId）
     // v3：messages 增加 attachments（图片 / 纯文本附件）
@@ -33,7 +34,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v22：新增 tag_links（标签共现，用于「相关内容」）
     // v26：messages 增加 contentKind（协议消息标记：正文空、只有过程块）
     // v27：新增 message_tags（多对多）+ tags.status（active/superseded）
-    version = 27,
+    // v28：新增 message_input_processing（A 侧折叠与撤回的文本对）
+    version = 28,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -59,6 +61,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tagLinkDao(): TagLinkDao
 
     abstract fun messageTagDao(): MessageTagDao
+
+    abstract fun messageInputProcessingDao(): MessageInputProcessingDao
 
     companion object {
 
@@ -361,6 +365,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v28：message_input_processing（A 侧折叠与撤回的文本对落库）。 */
+        internal val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `message_input_processing` (" +
+                        "`messageId` TEXT NOT NULL, " +
+                        "`version` INTEGER NOT NULL, " +
+                        "`originalText` TEXT NOT NULL, " +
+                        "`processedText` TEXT NOT NULL, " +
+                        "`processedAt` INTEGER NOT NULL, " +
+                        "`isActive` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`messageId`, `version`))"
+                )
+                // 部分唯一索引：同一 messageId 至多一条 isActive=1（新库由 DAO 的
+                // deactivate-then-insert 保证，索引覆盖升级路径）。
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_mip_active` " +
+                        "ON `message_input_processing` (`messageId`) WHERE `isActive` = 1"
+                )
+            }
+        }
+
         fun build(context: Context, name: String = "simplechat.db"): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -393,6 +419,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_24_25,
                     MIGRATION_25_26,
                     MIGRATION_26_27,
+                    MIGRATION_27_28,
                 )
                 .build()
     }

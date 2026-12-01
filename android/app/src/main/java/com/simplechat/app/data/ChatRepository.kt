@@ -18,6 +18,8 @@ import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.db.MemoryMessage
 import com.simplechat.app.db.MemorySession
 import com.simplechat.app.db.MessageEntity
+import com.simplechat.app.db.MessageInputProcessingDao
+import com.simplechat.app.db.MessageInputProcessingEntity
 import com.simplechat.app.db.MessageTree
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.data.import.DeepSeekHistory
@@ -574,6 +576,37 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
 
             toUiWithCounts(conversationId, entity)
         }
+
+    /**
+     * A 侧处理文本对落库（折叠区数据源）：同一 messageId 多版本，
+     * `isActive` 标记当前生效的版本（部分唯一索引保证至多一条）。
+     */
+    suspend fun recordInputProcessing(
+        messageId: String,
+        originalText: String,
+        processedText: String,
+    ) {
+        val dao = db.messageInputProcessingDao()
+        val version = (dao.allOf(messageId).maxOfOrNull { it.version } ?: 0) + 1
+        dao.insertActive(
+            MessageInputProcessingEntity(
+                messageId = messageId,
+                version = version,
+        originalText = originalText,
+        processedText = processedText,
+                processedAt = System.currentTimeMillis(),
+                isActive = true,
+            ),
+        )
+    }
+
+    /** 撤回：当前生效版本作废（历史版本保留，供审计）。 */
+    suspend fun deactivateInputProcessing(messageId: String) =
+        db.messageInputProcessingDao().deactivate(messageId)
+
+    /** 折叠区数据：当前生效的处理文本对；从未被 A 侧改写时为 null。 */
+    suspend fun activeInputProcessing(messageId: String): MessageInputProcessingEntity? =
+        db.messageInputProcessingDao().activeOf(messageId)
 
     /** 新建一条 streaming 状态的 assistant，挂在 [parentId] 下。 */
     suspend fun beginAssistantMessage(

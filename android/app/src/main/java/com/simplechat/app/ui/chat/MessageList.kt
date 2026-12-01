@@ -165,6 +165,12 @@ fun MessageList(
     onStopImage: () -> Unit = {},
     onChooseModel: (() -> Unit)? = null,
     onRetryWithoutAttachmentsAndTools: ((UiMessage) -> Unit)? = null,
+    /** I4：输入处理折叠区数据（messageId → 实际发送文本）。 */
+    inputFolds: Map<String, String> = emptyMap(),
+    /** I4：输入侧注入报告（messageId → sections/suppressed）。 */
+    inputReports: Map<String, mychat.framework.entity.InputReport> = emptyMap(),
+    /** I4：撤回本轮输入处理（原话重发）。 */
+    onRevoke: ((String) -> Unit)? = null,
     /**
      * 用户展开 / 收起某个折叠块（思考面板、超长用户气泡）时调用。
      *
@@ -370,6 +376,9 @@ fun MessageList(
                 onStopImage = onStopImage,
                 onChooseModel = onChooseModel,
                 onRetryWithoutAttachmentsAndTools = onRetryWithoutAttachmentsAndTools?.let { retry -> { retry(message) } },
+                inputFoldText = inputFolds[message.id],
+                inputReport = inputReports[message.id],
+                onRevoke = onRevoke?.let { revoke -> { revoke(message.id) } },
             )
             }
             }
@@ -426,6 +435,9 @@ private fun MessageRow(
     onChooseModel: (() -> Unit)?,
     onRetryWithoutAttachmentsAndTools: (() -> Unit)?,
     onFoldToggle: () -> Unit,
+    inputFoldText: String? = null,
+    inputReport: mychat.framework.entity.InputReport? = null,
+    onRevoke: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     /*
@@ -526,6 +538,12 @@ private fun MessageRow(
                     }
                 }
             }
+            if (isUser && inputFoldText != null) {
+                AppMenuItem(stringResource(R.string.revoke_input), AppIcons.Undo) {
+                    menuOpen = false
+                    onRevoke()
+                }
+            }
             AppMenuItem(stringResource(R.string.action_edit), AppIcons.Edit) {
                 menuOpen = false
                 onEdit()
@@ -571,6 +589,13 @@ private fun MessageRow(
                         pressListener = pressListener,
                         onFoldToggle = onFoldToggle,
                     )
+                    if (inputFoldText != null) {
+                        InputFoldSection(
+                            originalText = message.content,
+                            processedText = inputFoldText,
+                            inputReport = inputReport,
+                        )
+                    }
                 }
                 if (LocalTypographySettings.current == null) userContent()
                 else TypographyCategory(FontSlot.USER, userContent)
@@ -915,6 +940,67 @@ fun UserBubble(
                     }
                 }
                 menu()
+            }
+        }
+    }
+}
+
+/**
+ * I4：用户气泡下方的「输入处理」折叠区。
+ *
+ * 显示区 = 气泡里的原话；点标题展开 = A 侧改写后的实际发送文本 +
+ * 注入报告（sections 明细、suppressed 抑制标记）。撤回入口在气泡长按菜单。
+ */
+@Composable
+private fun InputFoldSection(
+    originalText: String,
+    processedText: String,
+    inputReport: mychat.framework.entity.InputReport?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth(0.82f).padding(top = 4.dp)) {
+        Text(
+            text = stringResource(R.string.input_fold_title),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable { expanded = !expanded },
+        )
+        if (expanded) {
+            Column(modifier = Modifier.padding(top = 4.dp)) {
+                Text(
+                    stringResource(R.string.input_fold_original),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(originalText, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.input_fold_processed),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(processedText, style = MaterialTheme.typography.bodySmall)
+                if (inputReport == null) {
+                    Text(
+                        stringResource(R.string.input_fold_no_report),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    inputReport.sections.forEach { section ->
+                        Text(
+                            section.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (inputReport.suppressed) {
+                        Text(
+                            stringResource(R.string.input_fold_suppressed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

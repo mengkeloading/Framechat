@@ -1377,6 +1377,9 @@ fun ChatScreen(
                                 resumeFollowing()
                                 vm.retryMessage(message)
                             },
+                            inputFolds = vm.inputFolds,
+                            inputReports = vm.inputReports,
+                            onRevoke = { message -> vm.revokeInput(message.id) },
                         )
                     }
                 }
@@ -1495,10 +1498,6 @@ fun ChatScreen(
             ) {
                 vm.retrySkipNotice?.let { notice ->
                     BannerBar(notice, vm::dismissRetrySkipNotice, vm::muteRetrySkipNotice)
-                }
-                vm.imageSkipNotice?.let { message ->
-                    BannerBar(message = message, onDismiss = vm::dismissImageSkipNotice,
-                        onNeverRemind = vm::neverRemindImageSkip)
                 }
                 vm.banner?.let { message ->
                     BannerBar(message = message, onDismiss = { vm.dismissBanner() })

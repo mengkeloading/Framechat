@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+import mychat.framework.entity.TagSummary
+
 /**
  * 标签记忆的门面接口。
  *
@@ -29,6 +31,12 @@ interface MemoryStore {
     suspend fun penalize(tagId: String?, amount: Float, reason: String)
 
     suspend fun penalizeMessages(ids: Collection<String>, amount: Float, reason: String)
+
+    /** UI 列表页：全部标签的摘要（id/名称/强度/层级）。 */
+    suspend fun getAllTags(): List<TagSummary>
+
+    /** UI 设置页：手动触发某标签的 L0→L4 压缩。 */
+    suspend fun triggerCompression(tagId: String)
 }
 
 /**

@@ -146,28 +146,22 @@ internal object HotfixRegression {
                 store.setApiStyle(style); delay(200); open(id); send("continue $style")
                 val serialized = payloads.last().toString()
                 check(serialized.contains(if (style == "OPENAI") "image_url" else "\"type\":\"image\""))
-                check(withContext(Dispatchers.Main) { vm.imageSkipNotice } != null)
+                check(withContext(Dispatchers.Main) { vm.messages.last { it.role == MessageRole.USER }.notice } != null)
             }
             check(AttachmentFiles.read(ctx, path)!!.contentEquals(png))
             check(AttachmentFiles.read(ctx, badPath)!!.contentEquals(bad))
             status("OpenAI and Anthropic real requests: stored image-only history retained, malformed historical image skipped, originals preserved")
             instrumentation.runOnMainSync { activity.setContent { SimpleChatTheme { ChatScreen(vm, {}, {}) } } }
             instrumentation.waitForIdleSync(); delay(300)
-            val never = Res.get(R.string.images_never_remind)
-            val neverNode = nodes().first { it.text?.toString() == never }
-            val closeNode = nodes().first { it.contentDescription?.toString() == Res.get(R.string.chat_banner_close) }
-            val nr = Rect().also { neverNode.getBoundsInScreen(it) }; val cr = Rect().also { closeNode.getBoundsInScreen(it) }
-            check(nr.right <= cr.left)
-            tap(never)
-            withTimeout(5000) { while (store.flow.first().showImageSkipNotice) delay(30) }
+            store.setShowImageSkipNotice(false); delay(150)
             send("muted next send")
-            check(withContext(Dispatchers.Main) { vm.imageSkipNotice } == null)
+            check(withContext(Dispatchers.Main) { vm.messages.last { it.role == MessageRole.USER }.notice } == null)
             check(!SettingsStore(ctx, prefs).flow.first().showImageSkipNotice)
             store.setShowImageSkipNotice(true); delay(150)
             store.setModel("deepseek-flash"); delay(150); send("non vision send")
             check(!payloads.last().toString().contains("\"type\":\"image\""))
-            check(withContext(Dispatchers.Main) { vm.imageSkipNotice } != null)
-            status("production banner: never-remind appears left of X, persists and suppresses next send; non-vision model skips all images; notices can be restored")
+            check(withContext(Dispatchers.Main) { vm.messages.last { it.role == MessageRole.USER }.notice } != null)
+            status("production notice: attachments-skipped notice rides the user message, setting suppresses and restores; non-vision model skips all images")
 
             withContext(Dispatchers.Main) { vm.newConversation() }
             val cid = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "deepseek-flash", title = "Search window")
