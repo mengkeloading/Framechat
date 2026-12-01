@@ -1,6 +1,7 @@
 package mychat.framework
 
 import java.io.File
+import mychat.framework.core.ReplyCollector
 import mychat.framework.core.SseParser
 import mychat.framework.core.ToolCallHandler
 import mychat.framework.json.JsonValue
@@ -8,7 +9,7 @@ import mychat.framework.json.parseJson
 import mychat.framework.sim.FakeTools
 
 /**
- * 基于真实 JSON Fixture 的极限压测：B 侧错误判定 / A 侧组装 / 流式解析。
+ * 基于真实 JSON Fixture 的极限压测：B 侧错误判定 / A 侧组装 / 流式解析 / 真实数据兼容。
  * 文件位于 src/test/resources/fixtures/（build.sh 以 framework 为 cwd 运行）。
  */
 fun main() {
@@ -17,6 +18,7 @@ fun main() {
     failures += testToolCallEdgeCases()
     failures += testInputContextAssembly()
     failures += testStreamEvents()
+    failures += testRealData()
 
     if (failures == 0) {
         println("【JSON Fixture 压测通过】")
@@ -141,3 +143,152 @@ private fun testStreamEvents(): Int {
     println("Test3: 50 行 SSE 解析完成 TextDelta=$textDeltas ThinkingDelta=$thinkingDeltas ToolCall=$toolCalls，无异常")
     return 0
 }
+
+/**
+ * Test 4（真实数据）：simplechat-real-data.json（真实备份采样的有界 Fixture）
+ * 过 ChatEngine 同一条解析链路：正文/思考过程 → SSE 分片 → ReplyCollector 回环；
+ * timeline 块断言形状；真实数据无 tool_calls → 全程无 isError。
+ */
+private fun testRealData(): Int {
+    val file = File("src/test/resources/fixtures/simplechat-real-data.json")
+    if (!file.exists()) {
+        println("Test4: FAIL fixture 缺失 ${file.path}")
+        return 1
+    }
+    val root = parseJson(file.readText()) as? JsonValue.Obj ?: run {
+        println("Test4: FAIL fixture 根不是对象")
+        return 1
+    }
+    val messages = (root.arr("messages") ?: emptyList())
+        .mapNotNull { it as? JsonValue.Obj }
+    if (messages.isEmpty()) {
+        println("Test4: FAIL 无消息")
+        return 1
+    }
+
+    var failures = 0
+    var assistants = 0
+    var bodyChars = 0
+    var thinkingChars = 0
+    var blocks = 0
+    for (msg in messages) {
+        val role = msg.str("role") ?: ""
+        val content = msg.str("content") ?: ""
+        val reasoning = msg.str("reasoning") ?: ""
+        val timeline = (msg.arr("timeline") ?: emptyList())
+            .mapNotNull { it as? JsonValue.Obj }
+
+        if (role == "assistant") {
+            assistants++
+            bodyChars += content.length
+            thinkingChars += reasoning.length
+
+            // isError 前置断言：真实数据正文不得混入工具错误标记
+            if (content.startsWith("""{"INVALID_JSON":"""")) {
+                println("Test4: FAIL 正文混入 INVALID_JSON 前缀")
+                failures++
+            }
+
+            // 正文 → SSE text 分片 → ReplyCollector（与 ChatEngine 同一解析路径）
+            if (content.isNotEmpty()) {
+                val collector = ReplyCollector()
+                forEachChunk(content, CHUNK) { piece ->
+                    val line = sseContent(piece)
+                    if (SseParser.extractToolCall(line) != null) {
+                        println("Test4: FAIL 正文分片不应解析出 tool_calls")
+                        failures++
+                    }
+                    collector.accept(line)
+                }
+                if (collector.content() != content) {
+                    println("Test4: FAIL 正文回环不等 ${collector.content().length} != ${content.length}")
+                    failures++
+                }
+                if (collector.toolCalls().isNotEmpty()) {
+                    println("Test4: FAIL 正文轮不应产生工具调用")
+                    failures++
+                }
+            }
+
+            // 思考过程 → SSE reasoning 分片 → ReplyCollector
+            if (reasoning.isNotEmpty()) {
+                val collector = ReplyCollector()
+                forEachChunk(reasoning, CHUNK) { piece -> collector.accept(sseReasoning(piece)) }
+                if (collector.reasoning() != reasoning) {
+                    println("Test4: FAIL 思考回环不等 ${collector.reasoning().length} != ${reasoning.length}")
+                    failures++
+                }
+                if (collector.content().isNotEmpty()) {
+                    println("Test4: FAIL 思考分片不应混入正文")
+                    failures++
+                }
+            }
+        }
+
+        // timeline 块：App 侧过程面板的输入形状（type: text / thinking）
+        for (entry in timeline) {
+            blocks++
+            val type = entry.str("type") ?: ""
+            val text = entry.str("text") ?: entry.str("thinking") ?: ""
+            if (type != "text" && type != "thinking") {
+                println("Test4: FAIL 未知 timeline 类型 $type")
+                failures++
+            }
+            if (text.isEmpty()) {
+                println("Test4: FAIL timeline 块内容为空 type=$type")
+                failures++
+            }
+        }
+    }
+
+    if (assistants == 0) {
+        println("Test4: FAIL 无 assistant 消息")
+        failures++
+    }
+    if (blocks == 0) {
+        println("Test4: FAIL 无 timeline 块")
+        failures++
+    }
+    println(
+        "Test4: 真实数据 ${messages.size} 条消息（assistant=$assistants）解析完成，" +
+            "正文=${bodyChars} 字，思考=${thinkingChars} 字，timeline 块=$blocks，" +
+            "无 tool_calls → 全程 isError=false"
+    )
+    return failures
+}
+
+/** 按码点分片，避免切碎代理对。 */
+private fun forEachChunk(text: String, size: Int, action: (String) -> Unit) {
+    val cps = text.codePoints().toArray()
+    var i = 0
+    while (i < cps.size) {
+        val end = minOf(i + size, cps.size)
+        val sb = StringBuilder()
+        for (cp in cps.copyOfRange(i, end)) sb.appendCodePoint(cp)
+        action(sb.toString())
+        i = end
+    }
+}
+
+private fun jsonEscape(s: String): String = buildString {
+    for (cp in s.codePoints()) {
+        when (cp) {
+            '\\'.code -> append("\\\\")
+            '"'.code -> append("\\\"")
+            '\n'.code -> append("\\n")
+            '\r'.code -> append("\\r")
+            '\t'.code -> append("\\t")
+            '\b'.code -> append("\\b")
+            0x0C -> append("\\f")
+            else -> if (cp < 0x20) append("\\u%04x".format(cp)) else appendCodePoint(cp)
+        }
+    }
+}
+
+private fun sseContent(chunk: String): String =
+    "data: {\"choices\":[{\"delta\":{\"content\":\"" + jsonEscape(chunk) + "\"}}]}"
+
+private fun sseReasoning(chunk: String): String =
+    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"" + jsonEscape(chunk) + "\"}}]}"
+
+private const val CHUNK = 128

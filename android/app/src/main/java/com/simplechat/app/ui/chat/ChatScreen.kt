@@ -1379,7 +1379,7 @@ fun ChatScreen(
                             },
                             inputFolds = vm.inputFolds,
                             inputReports = vm.inputReports,
-                            onRevoke = { message -> vm.revokeInput(message.id) },
+                            onRevoke = { messageId -> vm.revokeInput(messageId) },
                         )
                     }
                 }

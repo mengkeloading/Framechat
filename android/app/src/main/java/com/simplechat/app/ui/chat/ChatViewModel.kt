@@ -1200,10 +1200,11 @@ class ChatViewModel(
                 }
 
                 val user = repository.appendUserMessage(conversationId, text, attachments)
-                if (pendingHookAText != null) {
+                val processed = pendingHookAText
+                if (processed != null) {
                     // I3：落库后才拿得到真实 messageId；原文即落库 content，处理文本只进请求
-                    repository.recordInputProcessing(user.id, text, pendingHookAText)
-                    inputFolds[user.id] = pendingHookAText
+                    repository.recordInputProcessing(user.id, text, processed)
+                    inputFolds[user.id] = processed
                     hookReport?.let { inputReports[user.id] = it }
                 }
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch

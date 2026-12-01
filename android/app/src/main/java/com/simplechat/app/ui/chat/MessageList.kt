@@ -378,7 +378,7 @@ fun MessageList(
                 onRetryWithoutAttachmentsAndTools = onRetryWithoutAttachmentsAndTools?.let { retry -> { retry(message) } },
                 inputFoldText = inputFolds[message.id],
                 inputReport = inputReports[message.id],
-                onRevoke = onRevoke?.let { revoke -> { revoke(message.id) } },
+                onRevoke = onRevoke?.let { revoke -> { revoke(message.id) } } ?: {},
             )
             }
             }
