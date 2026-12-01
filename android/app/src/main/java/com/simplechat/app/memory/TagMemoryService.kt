@@ -31,6 +31,7 @@ class TagMemoryService(
     private val enabled: () -> Boolean,
     private val links: com.simplechat.app.db.TagLinkDao? = null,
     private val messageTags: com.simplechat.app.db.MessageTagDao? = null,
+    private val compressor: mychat.framework.memory.compress.Compressor? = null,
 ) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
@@ -469,6 +470,33 @@ class TagMemoryService(
             val tagIds = tags.tagIdsOf(ids.toList())
             for (tagId in tagIds) penalize(tagId, amount, reason)
         }.onFailure { error -> log("mem:error " + error.javaClass.simpleName) }
+    }
+
+    /** UI 列表页：全部标签的摘要（id/名称/强度/层级）。 */
+    override suspend fun getAllTags(): List<mychat.framework.entity.TagSummary> {
+        val now = System.currentTimeMillis()
+        return runCatching { tags.all().map { entity ->
+            mychat.framework.entity.TagSummary(
+                id = entity.id,
+                name = entity.name,
+                strength = TagStrength.currentOf(entity.strength, entity.lastDecayAt, entity.readCount, now),
+                level = entity.currentLevel,
+            )
+        } }.getOrElse { error ->
+            log("mem:get_all_tags error " + error.javaClass.simpleName)
+            emptyList()
+        }
+    }
+
+    /** UI 设置页：手动把某标签压到 L4；压缩器没接上时只记日志。 */
+    override suspend fun triggerCompression(tagId: String) {
+        val c = compressor ?: run {
+            log("compress:skip reason=no_compressor")
+            return
+        }
+        runCatching { c.compress(tagId, 4) }.onFailure { error ->
+            log("compress:fail tag=" + tagId.take(8) + " err=" + error.javaClass.simpleName)
+        }
     }
 
     /** 用当前强度与深度把一句标签落库。 */

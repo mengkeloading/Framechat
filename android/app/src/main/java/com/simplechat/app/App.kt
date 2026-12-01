@@ -318,6 +318,7 @@ class AppContainer(private val app: Application) {
             enabled = { true },
             links = database.tagLinkDao(),
             messageTags = database.messageTagDao(),
+            compressor = compressor,
         )
     }
 
