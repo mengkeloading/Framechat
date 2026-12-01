@@ -25,6 +25,9 @@ import java.util.UUID
  * **一轮一份快照**：检索与打标必须看同一份标签，否则本轮刚建的标签会立刻
  * 参与本轮的召回（那次命中的分数接近 1.0，会把回答带偏到自己的输入上）。
  */
+/** IN 查询单批上限：SQLite 变量数受限，消息多时整批传参会炸。 */
+private const val IN_BATCH_SIZE = 500
+
 class TagMemoryService(
     private val embedder: TextEmbedder,
     private val tags: TagDao,
@@ -184,7 +187,7 @@ class TagMemoryService(
                 .take(Recall.RELATED_MAX * 3)
             if (ids.isEmpty()) return emptyList()
             val now = System.currentTimeMillis()
-            val rows = runCatching { tags.nameStrengths(ids) }.getOrDefault(emptyList())
+            val rows = runCatching { ids.chunked(IN_BATCH_SIZE).flatMap { tags.nameStrengths(it) } }.getOrDefault(emptyList())
             val byId = rows.associateBy { it.id }
             val pairs = ids.mapNotNull { id ->
                 byId[id]?.let { row ->
@@ -467,7 +470,7 @@ class TagMemoryService(
     override suspend fun penalizeMessages(ids: Collection<String>, amount: Float, reason: String) {
         if (ids.isEmpty()) return
         runCatching {
-            val tagIds = tags.tagIdsOf(ids.toList())
+            val tagIds = ids.toList().chunked(IN_BATCH_SIZE).flatMap { tags.tagIdsOf(it) }.distinct()
             for (tagId in tagIds) penalize(tagId, amount, reason)
         }.onFailure { error -> log("mem:error " + error.javaClass.simpleName) }
     }

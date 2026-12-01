@@ -361,6 +361,12 @@ abstract class AppDatabase : RoomDatabase() {
                         "`createdAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`messageId`, `tagId`))"
                 )
+                // 回填：旧 messages 行的 tagId 就是主标签关联，不迁移则升级后
+                // 标签-消息多对多关系全丢（旧列保留兼容，新代码走 message_tags）。
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `message_tags` (`messageId`, `tagId`, `createdAt`) " +
+                        "SELECT id, tagId, createdAt FROM messages WHERE tagId IS NOT NULL"
+                )
                 db.execSQL("ALTER TABLE tags ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
             }
         }
