@@ -562,6 +562,7 @@
     <string name="input_settings">Chat settings</string>
     <string name="input_thinking">Thinking level</string>
     <string name="input_stop">Stop generating</string>
+    <string name="minimal_input_stop">Stop generating</string>
     <string name="input_send">Send</string>
     <string name="input_attach_collapse">Collapse the attachment menu</string>
     <string name="input_attach_add">Add images or files</string>

@@ -62,7 +62,7 @@ fun MinimalInputBar(
             Icon(
                 imageVector = if (isStreaming) Icons.Filled.Stop else Icons.AutoMirrored.Filled.Send,
                 contentDescription = stringResource(
-                    if (isStreaming) R.string.input_stop else R.string.input_send,
+                    if (isStreaming) R.string.minimal_input_stop else R.string.input_send,
                 ),
             )
         }
