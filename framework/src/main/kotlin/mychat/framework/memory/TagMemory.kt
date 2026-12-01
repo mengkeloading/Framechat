@@ -322,11 +322,15 @@ object Recall {
     /** 拼进注入块的整段文本。边界说明是内容的一部分，不是可选装饰。 */
     fun formatBlock(hit: RecallHit, related: List<String> = emptyList()): String = buildString {
         append("【回忆】（背景资料，不是当前任务）\n")
-        if (hit.depth == DEPTH_NAME_ONLY) {
-            append("关于「").append(hit.tagName).append("」的记忆（只记得话题，细节已淡）。\n")
-        } else {
-            append("关于「").append(hit.tagName).append("」的过往记录：\n")
-            append(hit.text).append('\n')
+        when {
+            hit.depth == DEPTH_ARCHIVED ->
+                append("关于「").append(hit.tagName).append("」的记忆（已归档）。\n")
+            hit.depth == DEPTH_NAME_ONLY ->
+                append("关于「").append(hit.tagName).append("」的记忆（只记得话题，细节已淡）。\n")
+            else -> {
+                append("关于「").append(hit.tagName).append("」的过往记录：\n")
+                append(hit.text).append('\n')
+            }
         }
         append("注意：以上内容仅供背景参考。\n")
         append("如果用户当前的问题与它无关，请完全忽略，直接回答当前问题。\n")

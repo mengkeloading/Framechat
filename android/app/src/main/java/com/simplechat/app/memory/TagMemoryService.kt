@@ -221,7 +221,7 @@ class TagMemoryService(
                     }
                     is TagDecision.Create -> {
                         val id = UUID.randomUUID().toString()
-                        tags.insert(TagEntity(id, plan.main.name, null, encode(query), now, now))
+                        tags.insert(TagEntity(id, plan.main.name.lowercase(), null, encode(query), now, now))
                         rememberRecent(id, userMessageId ?: messageId, text)
                         writeMessageTag(messageId, id, now)
                         userMessageId?.let { writeMessageTag(it, id, now) }
@@ -481,7 +481,7 @@ class TagMemoryService(
         return runCatching { tags.all().map { entity ->
             mychat.framework.entity.TagSummary(
                 id = entity.id,
-                name = entity.name,
+                name = entity.name.replaceFirstChar { it.uppercaseChar() },
                 strength = TagStrength.currentOf(entity.strength, entity.lastDecayAt, entity.readCount, now),
                 level = entity.currentLevel,
             )

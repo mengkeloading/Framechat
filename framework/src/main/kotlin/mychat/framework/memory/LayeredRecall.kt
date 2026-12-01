@@ -74,6 +74,23 @@ object LayeredRecall {
     ): RecallResult {
         exactMatch(text, tags)?.let { tag ->
             log("recall:exact tag=" + tag.id.take(8) + " name=" + tag.name)
+            if (TagStrength.current(tag, now) < TagStrength.ARCHIVE_BELOW) {
+                // 归档标签只给名字：不注入摘要与原文，避免已归档的旧内容回流
+                return RecallResult(
+                    listOf(
+                        RecallHit(
+                            tagId = tag.id,
+                            tagName = tag.name,
+                            score = 1f,
+                            text = tag.name,
+                            depth = DEPTH_ARCHIVED,
+                            summary = null,
+                            fallbackText = "",
+                        )
+                    ),
+                    EXACT,
+                )
+            }
             return RecallResult(
                 listOf(detailOf(tag, summaryOf, recentOf, sessionStartedAt, now)),
                 EXACT,
@@ -168,6 +185,7 @@ object LayeredRecall {
 
     private const val DEPTH_EXACT = "exact"
     private const val DEPTH_NAME_ONLY = "name_only"
+    private const val DEPTH_ARCHIVED = "archived"
     private const val EXCERPT = 200
 
     private fun fmt(v: Float): String = "%.3f".format(v)
