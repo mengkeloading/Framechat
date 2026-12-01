@@ -694,6 +694,15 @@
     <string name="input_fold_suppressed">有注入被抑制</string>
     <string name="input_fold_no_report">本轮无注入记录</string>
     <string name="revoke_input">撤回并重发</string>
+    <!-- 标签区（真实数据：MemoryStore.getAllTags） -->
+    <string name="input_tag_section">标签</string>
+    <string name="input_tag_loading">加载中…</string>
+    <string name="input_tag_empty">暂无标签</string>
+    <string name="input_tag_meta">%1$d%% · L%2$d</string>
+    <string name="input_tag_compress">压缩</string>
+    <string name="input_tag_compressing">压缩中…</string>
+    <string name="compressing_toast">正在压缩</string>
+    <string name="compression_done_toast">压缩完成</string>
     <string name="msg_index_no_messages">暂无消息</string>
 
     <!-- ── 过程面板（ProcessPanel.kt） ─────────────────────────── -->

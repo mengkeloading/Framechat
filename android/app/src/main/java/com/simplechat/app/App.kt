@@ -322,6 +322,11 @@ class AppContainer(private val app: Application) {
         )
     }
 
+    /** A 侧输入明细落库（InputStoragePort 的 Room 实现；撤回/折叠区数据源）。 */
+    val inputStorage: mychat.framework.port.InputStoragePort by lazy {
+        com.simplechat.app.memory.InputStorageRoom(database.messageInputProcessingDao())
+    }
+
     /**
      * OpenCode Go 的路由标识（`x-opencode-session`），安装级稳定即可。
      * 后续会持久化到 DataStore，避免每次启动变化。

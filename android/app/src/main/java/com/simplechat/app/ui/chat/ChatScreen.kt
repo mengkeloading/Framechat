@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -291,6 +292,12 @@ fun ChatScreen(
     // 开始念新的一段时，上一次的朗读报错就该收掉了（失败会重新写一次）
     LaunchedEffect(speaker.speakingId) {
         if (speaker.speakingId != null) speechError = null
+    }
+    // 标签压缩的一次性提示（VM → Toast）
+    LaunchedEffect(Unit) {
+        vm.compressionToasts.collect { resId ->
+            Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** 全屏查看的图片：本条的全部图片 + 当前点开的那张。 */
@@ -1879,6 +1886,10 @@ fun ChatScreen(
                         memoryEnabled = vm.conversationMemoryEnabled.takeIf { vm.showConversationMemorySetting },
                         memoryToggleEnabled = !vm.switching,
                         onMemoryChange = vm::setConversationMemoryEnabled,
+                        tags = vm.tags,
+                        tagsLoading = vm.tagsLoading,
+                        compressingTagId = vm.compressingTagId,
+                        onCompressTag = { vm.triggerCompression(it) },
                         onWallpaperClick = if (conversationId == null || vm.switching) null else ({
                             dismissInput()
                             panel = InputPanelState.NONE

@@ -899,6 +899,11 @@ fun ConversationSettingsPanelContent(
     memoryEnabled: Boolean? = null,
     memoryToggleEnabled: Boolean = true,
     onMemoryChange: (Boolean) -> Unit = {},
+    /** 标签列表（真实数据：MemoryStore.getAllTags 异步加载）。 */
+    tags: List<mychat.framework.entity.TagSummary> = emptyList(),
+    tagsLoading: Boolean = false,
+    compressingTagId: String? = null,
+    onCompressTag: ((String) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
     var promptPreviewExpanded by remember { mutableStateOf(false) }
@@ -942,6 +947,54 @@ fun ConversationSettingsPanelContent(
             Spacer(Modifier.size(4.dp))
             Text(stringResource(R.string.input_conversation_memory_hint), style = MaterialTheme.typography.labelSmall,
                 color = colors.placeholder)
+            Spacer(Modifier.size(12.dp))
+        }
+
+        /*
+         * ── 标签区：真实数据（MemoryStore.getAllTags），压缩按钮触发 L0→L4 ──
+         */
+        if (onCompressTag != null || tags.isNotEmpty() || tagsLoading) {
+            PanelSectionTitle(stringResource(R.string.input_tag_section))
+            Spacer(Modifier.size(8.dp))
+            if (tagsLoading && tags.isEmpty()) {
+                Text(
+                    stringResource(R.string.input_tag_loading),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.placeholder,
+                )
+            } else if (tags.isEmpty()) {
+                Text(
+                    stringResource(R.string.input_tag_empty),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.placeholder,
+                )
+            } else {
+                tags.forEach { tag ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tag.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.input_tag_meta, (tag.strength * 100).toInt(), tag.level),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.placeholder,
+                            )
+                        }
+                        val compressing = compressingTagId == tag.id
+                        Text(
+                            stringResource(if (compressing) R.string.input_tag_compressing else R.string.input_tag_compress),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (compressing) colors.placeholder else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(SoftShape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .let { if (compressing) it else it.clickable { onCompressTag?.invoke(tag.id) } },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.size(12.dp))
         }
 

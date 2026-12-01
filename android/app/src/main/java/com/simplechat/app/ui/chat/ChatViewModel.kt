@@ -122,6 +122,7 @@ class ChatViewModel(
     private val hookRunner: HookRunner,
     private val hookRouter: HookRouter,
     private val tagMemory: mychat.framework.memory.MemoryStore? = null,
+    private val inputStorage: mychat.framework.port.InputStoragePort? = null,
     private val consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
     private val memoryDump: (suspend () -> String)? = null,
     private val memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,
@@ -144,6 +145,7 @@ class ChatViewModel(
                     " consolidator=" + (consolidator != null)
             )
         }
+        loadTags()
     }
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
@@ -304,6 +306,17 @@ class ChatViewModel(
     val inputFolds = mutableStateMapOf<String, String>()
     val inputReports = mutableStateMapOf<String, mychat.framework.entity.InputReport>()
 
+    /** 标签列表（真实数据：MemoryStore.getAllTags 异步加载，加载完自动刷新 UI）。 */
+    var tags by mutableStateOf<List<mychat.framework.entity.TagSummary>>(emptyList())
+        private set
+
+    var tagsLoading by mutableStateOf(false)
+        private set
+
+    /** 正在压缩的标签 id（该标签按钮转 Loading）。 */
+    var compressingTagId by mutableStateOf<String?>(null)
+        private set
+
     var retrySkipNotice by mutableStateOf<String?>(null)
         private set
 
@@ -332,11 +345,41 @@ class ChatViewModel(
     fun revokeInput(messageId: String) {
         val original = messages.firstOrNull { it.id == messageId && it.role == MessageRole.USER } ?: return
         viewModelScope.launch {
-            repository.deactivateInputProcessing(messageId)
+            // 旧版本保留在库里（isActive=0），仅作废当前版本
+            inputStorage?.updateActiveVersion(messageId, -1)
             inputFolds.remove(messageId)
             inputReports.remove(messageId)
+            if (BuildConfig.DEBUG) {
+                com.simplechat.app.log.UsageLog.record("revoke_input messageId=" + messageId)
+            }
         }
         send(original.content)
+    }
+
+    /** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。 */
+    fun loadTags() {
+        viewModelScope.launch {
+            tagsLoading = true
+            tags = tagMemory?.getAllTags().orEmpty()
+            tagsLoading = false
+        }
+    }
+
+    private val compressionToastEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+
+    /** 压缩完成/进行中的一次性提示（string res id；UI 侧转 Toast）。 */
+    val compressionToasts = compressionToastEvents.asSharedFlow()
+
+    /** 手动压缩某标签（L0→L4）：按钮转 Loading，完成后 Toast 并刷新列表。 */
+    fun triggerCompression(tagId: String) {
+        viewModelScope.launch {
+            compressingTagId = tagId
+            compressionToastEvents.emit(R.string.compressing_toast)
+            tagMemory?.triggerCompression(tagId)
+            loadTags()
+            compressingTagId = null
+            compressionToastEvents.emit(R.string.compression_done_toast)
+        }
     }
 
     var banner by mutableStateOf<String?>(null)
@@ -1203,7 +1246,7 @@ class ChatViewModel(
                 val processed = pendingHookAText
                 if (processed != null) {
                     // I3：落库后才拿得到真实 messageId；原文即落库 content，处理文本只进请求
-                    repository.recordInputProcessing(user.id, text, processed)
+                    inputStorage?.saveProcessing(user.id, text, processed)
                     inputFolds[user.id] = processed
                     hookReport?.let { inputReports[user.id] = it }
                 }
@@ -4237,6 +4280,7 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
             hookRunner: HookRunner,
             hookRouter: HookRouter,
             tagMemory: mychat.framework.memory.MemoryStore? = null,
+            inputStorage: mychat.framework.port.InputStoragePort? = null,
             consolidator: mychat.framework.memory.consolidate.Consolidator? = null,
             memoryDump: (suspend () -> String)? = null,
             memoryDirectory: mychat.framework.memory.MemoryDirectory? = null,
@@ -4254,7 +4298,7 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
                 val state = createSavedStateHandle()
                 ChatViewModel(
                     chatApi, settingsStore, repository, openCodeSessionId,
-                    hookRunner, hookRouter, tagMemory, consolidator, memoryDump,
+                    hookRunner, hookRouter, tagMemory, inputStorage, consolidator, memoryDump,
                     memoryDirectory, expandResolver, userProfile, saveUserProfile,
                     personaEnabled, savePersonaEnabled,
                     readIconVariant, saveIconVariant, sessionState, circuitBreaker, state

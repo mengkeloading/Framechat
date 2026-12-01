@@ -680,6 +680,15 @@
     <string name="input_fold_suppressed">Some injections suppressed</string>
     <string name="input_fold_no_report">No injection record this turn</string>
     <string name="revoke_input">Revoke and resend</string>
+    <!-- Tag list (real data: MemoryStore.getAllTags) -->
+    <string name="input_tag_section">Tags</string>
+    <string name="input_tag_loading">Loading…</string>
+    <string name="input_tag_empty">No tags yet</string>
+    <string name="input_tag_meta">%1$d%% · L%2$d</string>
+    <string name="input_tag_compress">Compress</string>
+    <string name="input_tag_compressing">Compressing…</string>
+    <string name="compressing_toast">Compressing…</string>
+    <string name="compression_done_toast">Compression complete</string>
     <string name="msg_index_no_messages">No messages yet</string>
 
     <!-- ── Process panel ─────────────────────────────────────── -->

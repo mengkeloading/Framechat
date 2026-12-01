@@ -157,6 +157,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
             hookRunner = container.hookRunner,
             hookRouter = container.hookRouter,
             tagMemory = container.tagMemory,
+            inputStorage = container.inputStorage,
             consolidator = container.consolidator,
             memoryDump = container.memoryDump,
             memoryDirectory = container.memoryDirectory,

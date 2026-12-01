@@ -19,6 +19,9 @@ interface MessageInputProcessingDao {
     @Query("SELECT * FROM message_input_processing WHERE messageId = :messageId ORDER BY version DESC")
     suspend fun allOf(messageId: String): List<MessageInputProcessingEntity>
 
+    @Query("UPDATE message_input_processing SET isActive = (version = :version) WHERE messageId = :messageId")
+    suspend fun activateVersion(messageId: String, version: Int)
+
     /** 同一 messageId 至多一条活跃行：先作废旧版本再插入，不依赖部分唯一索引是否存在。 */
     @Transaction
     suspend fun insertActive(entity: MessageInputProcessingEntity) {
