@@ -3743,6 +3743,66 @@ class ChatViewModel(
      * 与 [`buildRequestMessages`] 的差别不只是协议：扩展通道的 `system` 只有一个字符串，
      * 所以压缩摘要只能**拼进系统提示词**，不能像 OpenAI 通道那样再塞一条 system 消息。
      */
+    // ── 10 轮滑动窗口（docs/MEMORY.md §10）────────────────────────────
+    /** 保留最近 10 轮；超过即归档打标。 */
+    private val slidingWindowRounds = 10
+
+    /** 已归档轮次的标签名（轮 key = 轮首条消息 id）；占位符据此生成且保持稳定，命中前缀缓存。 */
+    private val archivedTagNames = mutableMapOf<String, String>()
+
+    /** 一轮 = 一条 user + 其后直到下一条 user 之前的全部消息。 */
+    private fun roundGroups(history: List<UiMessage>): List<List<UiMessage>> {
+        val rounds = mutableListOf<List<UiMessage>>()
+        var current = mutableListOf<UiMessage>()
+        for (message in history) {
+            if (message.role == MessageRole.USER && current.isNotEmpty()) {
+                rounds += current
+                current = mutableListOf()
+            }
+            current += message
+        }
+        if (current.isNotEmpty()) rounds += current
+        return rounds
+    }
+
+    private fun roundUserText(round: List<UiMessage>): String =
+        round.firstOrNull { it.role == MessageRole.USER }?.content.orEmpty()
+
+    private fun roundAssistantText(round: List<UiMessage>): String? =
+        round.filter { it.role == MessageRole.ASSISTANT }.joinToString("\n\n") { it.content }
+            .takeIf { it.isNotBlank() }
+
+    /**
+     * 发给模型的上下文队列：最近 10 轮原样，更早的轮立刻归档为标签、
+     * 在队列里换成极简占位符 —— Token 恒定，前缀缓存稳定命中。
+     *
+     * 只改请求内容，本地消息一条不动（与压缩摘要同一条原则）。
+     * 归档 fail-open：拿不到标签名就发不带名字的占位符，对话不受影响。
+     */
+    private suspend fun contextHistory(): List<UiMessage> {
+        val rounds = roundGroups(messages)
+        if (rounds.size <= slidingWindowRounds) return messages
+        val keepFrom = rounds.size - slidingWindowRounds
+        val out = mutableListOf<UiMessage>()
+        for (index in 0 until keepFrom) {
+            val round = rounds[index]
+            val key = round.first().id
+            val tagName = archivedTagNames[key] ?: runCatching {
+                (tagMemory as? com.simplechat.app.memory.TagMemoryService)?.archiveRound(
+                    key, roundUserText(round), roundAssistantText(round),
+                )
+            }.getOrNull()?.also { archivedTagNames[key] = it }
+            val base = round.firstOrNull { it.role == MessageRole.USER } ?: round.first()
+            out += base.copy(
+                id = "archived:$key",
+                role = MessageRole.USER,
+                content = if (tagName.isNullOrBlank()) "[早前对话已归档为标签]" else "[早前对话已归档为标签: $tagName]",
+            )
+        }
+        for (index in keepFrom until rounds.size) out += rounds[index]
+        return out
+    }
+
     private suspend fun buildAnthropicRequestNow(
         prefix: UiMessage?, research: String, route: StoredSettings, options: ConversationSettings,
         searchRequested: Boolean, omitAttachmentsAndTools: Boolean, memoryText: String,
@@ -3771,7 +3831,7 @@ class ChatViewModel(
          * 续写时把这条 assistant 从历史里摘出去：它要以**末尾前缀**的身份出现，
          * 留在历史里就是同一轮回答发了两遍，服务端会把它当成两个不同的回答。
          */
-        val outgoingMessages = orderedOutgoingMessages(messages, active)
+        val outgoingMessages = orderedOutgoingMessages(contextHistory(), active)
         val lastUserId = outgoingMessages.lastOrNull { it.role == MessageRole.USER }?.id
         val preparedPath = outgoingMessages
             .filter { it.id != prefix?.id }
@@ -4201,7 +4261,7 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
         }
 
         // 顺序规则见 `orderedOutgoingMessages`（纯函数，有单测钉死）
-        val outgoingMessages = orderedOutgoingMessages(messages, active)
+        val outgoingMessages = orderedOutgoingMessages(contextHistory(), active)
         val lastUser = outgoingMessages.lastOrNull { it.role == MessageRole.USER }
         val lastUserId = lastUser?.id
         outgoingMessages.forEach { message ->

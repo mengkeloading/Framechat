@@ -17,7 +17,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -58,12 +57,14 @@ fun MinimalChatScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            // 列表 / 空状态必须 weight(1f)：否则 fillMaxSize 吞掉全部高度，
+            // 把输入栏挤出屏幕（真机表现为「聊天页没有输入框」）。
             if (vm.messages.isEmpty()) {
-                EmptyState(modifier = Modifier.fillMaxSize())
+                EmptyState(modifier = Modifier.weight(1f))
             } else {
                 MinimalMessageList(
                     messages = vm.messages,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
             MinimalInputBar(

@@ -516,6 +516,20 @@ class TagMemoryService(
         }
     }
 
+    /**
+     * 滑动窗口归档：把一整轮（user 原文 + 回复）归档为标签，返回标签名。
+     *
+     * 用于 10 轮滑动窗口 —— 轮被挤出窗口时立刻打标，不等强度衰减。
+     * fail-open：失败返回 null（占位符不带名字），对话不受影响。
+     */
+    suspend fun archiveRound(messageId: String, userText: String, assistantText: String?): String? {
+        if (userText.isBlank()) return null
+        val turn = runCatching { begin(userText, System.currentTimeMillis()) }.getOrNull() ?: return null
+        val tagIds = turn.tag(messageId, null, assistantText)
+        val id = tagIds.firstOrNull() ?: return null
+        return runCatching { tags.byId(id)?.name?.replaceFirstChar { it.uppercaseChar() } }.getOrNull()
+    }
+
     /** 用当前强度与深度把一句标签落库。 */
     private suspend fun persist(tag: TagRecord, strength: Float, depth: String, now: Long) {
         tags.updateStrength(
