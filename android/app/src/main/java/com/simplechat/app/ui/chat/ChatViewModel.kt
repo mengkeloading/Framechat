@@ -1080,6 +1080,8 @@ class ChatViewModel(
                 var localReply: String? = null
                 var memoryTurn: mychat.framework.memory.MemoryTurn? = null
                 var hookReport: mychat.framework.entity.InputReport? = null
+                var recallHit = false
+                var memoryBlock: String? = null
                 if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
                     // 记忆目前挂在 A 钩子的注入块上，没有模块就没有注入机会
                     com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
@@ -1188,6 +1190,7 @@ class ChatViewModel(
                         null
                     }
                     val recallBlock = memoryTurn?.recallBlock()
+                    recallHit = recallBlock != null
                     // 目录在召回之前：先告诉模型"有哪些话题"，再说"这次想起哪个"
                     val directoryBlock = memoryDirectory?.list()?.let {
                         mychat.framework.memory.DirectoryFormatter.format(it)
@@ -1203,7 +1206,7 @@ class ChatViewModel(
                         }
                         expandResolver?.format(hits)
                     }
-                    val memoryBlock = mychat.framework.memory.MemoryInjection.compose(
+                    memoryBlock = mychat.framework.memory.MemoryInjection.compose(
                         directoryBlock, recallBlock, expandBlock,
                     )
                     if (BuildConfig.DEBUG && (directoryBlock != null || recallBlock != null)) {
@@ -1252,7 +1255,12 @@ class ChatViewModel(
                 }
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
                 onPersisted()
-                // 首条用户消息会触发库里自动命名，顶栏同步一次
+                val inputReportLine = "input:report id=" + user.id +
+                    " folded=" + (processed != null) +
+                    " recall=" + recallHit +
+                    " memoryLen=" + (memoryBlock?.length ?: 0)
+                android.util.Log.d("MyChat/E2E", inputReportLine)
+                com.simplechat.app.log.UsageLog.record(inputReportLine)
                 currentConversationTitle = repository.findConversation(conversationId)?.title
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
                 messages += attachmentsSkippedNotice()?.let { user.copy(notice = it) } ?: user
@@ -3558,6 +3566,18 @@ class ChatViewModel(
                         (messages.firstOrNull { it.id == replyId }?.content?.length ?: -1)
                 )
             }
+
+            val deadFolded = timeline.count { block ->
+                (block as? ReplyBlock.SearchResult)?.isTrash == true ||
+                    (block as? ReplyBlock.FetchResult)?.isTrash == true
+            }
+            val outputReportLine = "output:report id=" + replyId +
+                " rewritten=" + (bRewritten || remediedAnswer != null) +
+                " isError=" + (status == MessageStatus.ERROR || failure != null || toolErrorRaw != null) +
+                " deadFolded=" + deadFolded +
+                " len=" + displayText.length
+            android.util.Log.d("MyChat/E2E", outputReportLine)
+            com.simplechat.app.log.UsageLog.record(outputReportLine)
 
             // 终写一次：即使进程被杀，内容也已落库
             val persisted = withContext(NonCancellable) {

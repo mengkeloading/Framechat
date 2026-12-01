@@ -207,6 +207,7 @@ class TagMemoryService(
                 val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
                 val now = System.currentTimeMillis()
                 val tagIds = mutableListOf<String>()
+                var decayCount = 0
                 when (plan.main) {
                     is TagDecision.Assign -> {
                         val id = plan.main.tagId
@@ -286,6 +287,7 @@ class TagMemoryService(
                                 now = now,
                             )
                             log("tag:turn_decay tag=" + tag.id.take(8) + " from=" + fmt(currentStr) + " to=" + fmt(decayed))
+                            decayCount++
                         }
                         activeEntries.add(tag.name + "(strength=" + fmt(decayed) + ")")
                     } else {
@@ -301,6 +303,18 @@ class TagMemoryService(
                     "tag:focus active=[" + activeEntries.joinToString(", ") + "] superseded=[" +
                         supersededEntries.joinToString(", ") + "]"
                 )
+                val decision = when (plan.main) {
+                    is TagDecision.Assign -> "assign"
+                    is TagDecision.Create -> "create"
+                    is TagDecision.Skip -> "skip:" + plan.main.reason
+                    is TagDecision.LimitReached -> "limit"
+                }
+                val updateLine = "tag:update decision=" + decision +
+                    " ids=[" + tagIds.joinToString(",") { it.take(8) } + "]" +
+                    " decayed=" + decayCount +
+                    " total=" + (snapshot.size + if (plan.main is TagDecision.Create) 1 else 0)
+                android.util.Log.d("MyChat/E2E", updateLine)
+                log(updateLine)
                 tagIds
             }.onFailure { error ->
                 log("tag:error " + error.javaClass.simpleName)
