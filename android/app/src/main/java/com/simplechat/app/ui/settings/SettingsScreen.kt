@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import com.simplechat.app.data.ChatRepository
+import com.simplechat.app.data.CrashDiagnostics
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -2734,7 +2735,11 @@ private fun AboutPage(
 ) {
     val colors = LocalChatColors.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var showProjectLicense by rememberSaveable { mutableStateOf(false) }
+    var showCrashLog by rememberSaveable { mutableStateOf(false) }
+    var crashLogText by remember { mutableStateOf<String?>(null) }
+
     var checking by remember { mutableStateOf(false) }
     var checkResult by remember { mutableStateOf<UpdateChecker.Result?>(null) }
 
@@ -2811,6 +2816,49 @@ private fun AboutPage(
             value = null,
             onClick = onOpenDiagnostics,
         )
+        RowDivider(inset = 16.dp)
+        /*
+         * 崩溃日志入口：藏在诊断项里，无 ADB 时用户也能自取死因。
+         * last-crash.txt 由 CrashDiagnostics 在进程级未捕获异常时写入。
+         */
+        SettingsNavRow(
+            icon = AppIcons.Info,
+            label = stringResource(R.string.crash_log_title),
+            value = null,
+            onClick = {
+                crashLogText = CrashDiagnostics.text(context)
+                showCrashLog = crashLogText != null
+            },
+        )
+    }
+
+    if (showCrashLog && crashLogText != null) {
+        Dialog(onDismissRequest = { showCrashLog = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .clip(ContainerShape)
+                    .background(colors.card)
+                    .padding(20.dp),
+            ) {
+                Text(stringResource(R.string.crash_log_title), style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.size(12.dp))
+                Text(crashLogText!!, Modifier.weight(1f, fill = false).heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall, color = colors.processText)
+                Spacer(Modifier.size(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextAction(stringResource(R.string.crash_log_copy), onClick = {
+                        android.content.ClipboardManager::class.java.cast(context.getSystemService(android.content.Context.CLIPBOARD_SERVICE))
+                            .setPrimaryClip(android.content.ClipData.newPlainText("crash", crashLogText))
+                        android.widget.Toast.makeText(context, R.string.crash_log_copied, android.widget.Toast.LENGTH_SHORT).show()
+                    })
+                    TextAction(stringResource(R.string.action_close), onClick = { showCrashLog = false })
+                }
+            }
+        }
     }
 
     Spacer(Modifier.size(16.dp))

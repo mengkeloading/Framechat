@@ -145,8 +145,8 @@ class ChatViewModel(
                     " consolidator=" + (consolidator != null)
             )
         }
-        // SHELL（崩溃隔离）：标签库读取先停用 —— 未捕获的协程异常会直接杀进程
-        // loadTags()
+        // 标签库读取：查询失败只清空标签，不波及界面（viewModelScope 本身就是 SupervisorJob）
+        loadTags()
     }
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
@@ -359,11 +359,11 @@ class ChatViewModel(
         send(original.content)
     }
 
-    /** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。 */
+    /** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。查询失败降级为空列表。 */
     fun loadTags() {
         viewModelScope.launch {
             tagsLoading = true
-            tags = tagMemory?.getAllTags().orEmpty()
+            tags = runCatching { tagMemory?.getAllTags().orEmpty() }.getOrDefault(emptyList())
             tagsLoading = false
         }
     }
@@ -745,8 +745,12 @@ class ChatViewModel(
 
     fun dismissSearch() { searchTarget = null }
 
-    /** SHELL（崩溃隔离）：true = 进入聊天不读库，消息列表强制为空。恢复时改回 false。 */
-    private val shellNoLoad = true
+
+
+    /**
+     * SHELL（崩溃隔离）：true = 进入聊天不读库。防御层就位后已恢复为 false。
+     */
+    private val shellNoLoad = false
 
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
@@ -770,8 +774,7 @@ class ChatViewModel(
 
         switchJob = viewModelScope.launch {
             try {
-                // SHELL（崩溃隔离）：进入聊天不读库 —— 消息列表强制为空。
-                // 恢复时把 shellNoLoad 改回 false（或删除本字段与 if 包裹）
+                // SHELL（崩溃隔离）：true = 进入聊天不读库。防御层就位后已恢复为 false。
                 if (!shellNoLoad) {
                 val conversation = repository.findConversation(id)
             if (generation != switchGeneration) return@launch
@@ -843,7 +846,11 @@ class ChatViewModel(
                 throw error
             } catch (error: Exception) {
                 if (generation == switchGeneration) {
+                    // 自愈降级：读库失败不闪退，回到安全空对话态 + 明确提示
                     messages.clear()
+                    compaction = null
+                    currentConversationTitle = null
+                    openedMemoryEnabled = true
                     banner = Res.get(R.string.conversation_load_failed, error.userMessage())
                 }
             } finally {

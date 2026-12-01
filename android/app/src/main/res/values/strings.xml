@@ -378,6 +378,11 @@
     <string name="about_update">更新</string>
     <string name="about_check_update">检查更新</string>
     <string name="about_current_version">当前 v%1$s</string>
+    <string name="crash_log_title">崩溃日志</string>
+    <string name="crash_log_empty">暂无崩溃记录</string>
+    <string name="crash_log_copy">复制日志</string>
+    <string name="crash_log_copied">已复制到剪贴板</string>
+    <string name="message_corrupted_placeholder">该消息格式已损坏，已隐藏</string>
     <string name="update_new_title">发现新版本 %1$s</string>
     <string name="update_up_to_date">已是最新版</string>
     <string name="update_failed">检查失败</string>

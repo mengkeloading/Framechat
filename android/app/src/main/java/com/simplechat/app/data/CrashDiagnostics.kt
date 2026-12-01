@@ -16,6 +16,14 @@ object CrashDiagnostics {
                     out.appendLine("SimpleChat ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     out.appendLine("${Date()} Android ${Build.VERSION.SDK_INT} ${Build.MANUFACTURER} ${Build.MODEL}")
                     out.appendLine("thread=${thread.name}")
+                    runCatching {
+                        val am = context.getSystemService(android.app.ActivityManager::class.java)
+                        val mem = android.app.ActivityManager.MemoryInfo()
+                        am?.let {
+                            it.getMemoryInfo(mem)
+                            out.appendLine("mem avail=${mem.availMem} total=${mem.totalMem} low=${mem.lowMemory} threshold=${mem.threshold}")
+                        }
+                    }
                     var cause: Throwable? = error
                     val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
                     while (cause != null && seen.add(cause)) {
