@@ -257,6 +257,27 @@ class TagMemoryFlowTest {
     }
 
     @Test
+    fun fiveRoundsSameTopicStaysOneTag() = runTest {
+        // 5 rounds of "Kotlin" (mixed case) → should always merge to same tag
+        val tagIds = mutableListOf<String>()
+        for (i in 1..5) {
+            seedMessages("u$i", "a$i")
+            val turn = service.begin(if (i % 2 == 0) "kotlin 协程" else "Kotlin 协程", 0)!!
+            tagIds.add(turn.tag("a$i", "u$i").first())
+        }
+        // All 5 rounds should produce the same tag id
+        val uniqueIds = tagIds.toSet()
+        assertEquals(
+            "5 轮同名话题应只产生一个 tag id",
+            1, uniqueIds.size
+        )
+        assertEquals(
+            "库里只应有一个标签",
+            1, db.tagDao().count()
+        )
+    }
+
+    @Test
     fun reloadKeepsTagId() = runTest {
         seedMessages("u1", "a1")
         val tagIds = service.begin("我在做 MyChat 这个 App", 0)!!.tag("a1", "u1")

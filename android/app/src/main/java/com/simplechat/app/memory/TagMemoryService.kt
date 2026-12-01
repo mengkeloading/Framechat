@@ -46,7 +46,9 @@ class TagMemoryService(
         }
         return runCatching {
             val query = embedder.embedQuery(text) ?: return null
-            Turn(query, load(), text, sessionStartedAt)
+            val snapshot = load()
+            log("tag:snapshot_from_dao=[" + snapshot.joinToString(",") { it.id.take(8) } + "]")
+            Turn(query, snapshot, text, sessionStartedAt)
         }.getOrNull()
     }
 
@@ -286,26 +288,10 @@ class TagMemoryService(
                         activeEntries.add(tag.name + "(strength=" + fmt(currentStr) + ")")
                     }
                 }
-                // 新标签也加入 active
-                if (mainId != null) {
-                    val mainTag = plan.main
-                    val mainName = when (mainTag) {
-                        is TagDecision.Assign -> snapshot.firstOrNull { it.id == mainTag.tagId }?.name
-                        is TagDecision.Create -> mainTag.name
-                        else -> null
-                    }
-                    val mainStr = when (mainTag) {
-                        is TagDecision.Assign -> TagStrength.currentOf(
-                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.strength,
-                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.lastDecayAt,
-                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.readCount, now,
-                        )
-                        is TagDecision.Create -> TagStrength.INITIAL
-                        else -> 0f
-                    }
-                    if (mainName != null) {
-                        activeEntries.add(mainName + "(strength=" + fmt(mainStr) + ")")
-                    }
+                // 新标签（Create）不在 snapshot 中，单独加入 active；Assign 的已在上面循环里加过
+                if (mainId != null && plan.main is TagDecision.Create) {
+                    val mainName = (plan.main as TagDecision.Create).name
+                    activeEntries.add(mainName + "(strength=" + fmt(TagStrength.INITIAL) + ")")
                 }
                 log(
                     "tag:focus active=[" + activeEntries.joinToString(", ") + "] superseded=[" +
