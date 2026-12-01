@@ -38,6 +38,7 @@
     <string name="action_edit">Edit</string>
     <string name="action_close">Close</string>
     <string name="action_copy">Copy</string>
+    <string name="copied_toast">Copied</string>
     <string name="action_select_text">Select text</string>
     <string name="action_back">Back</string>
     <string name="action_clear">Clear</string>
@@ -674,7 +675,8 @@
     <string name="msg_edit_title">Edit reply</string>
     <string name="msg_save_and_send">Save and send</string>
     <!-- I4: input processing fold section -->
-    <string name="input_fold_title">Input processing</string>
+    <string name="input_fold_expand">Show processed input</string>
+    <string name="input_fold_collapse">Hide processed input</string>
     <string name="input_fold_original">Shown as typed</string>
     <string name="input_fold_processed">Actually sent</string>
     <string name="input_fold_suppressed">Some injections suppressed</string>

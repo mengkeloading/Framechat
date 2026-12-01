@@ -1308,6 +1308,7 @@ fun ChatScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = messagePadding,
                             onCopy = { message -> copyToClipboard(context, message.content) },
+                            onShareContent = { message -> sharePlainText(context, message.content) },
                             onRegenerate = { message ->
                                 /*
                                  * ⚠️ **重新生成不锚**，交给跟底。
@@ -2268,11 +2269,23 @@ private fun GeneratingRing(modifier: Modifier = Modifier) {
     }
 }
 
-/** 复制到系统剪贴板。用平台 API 而不是 Compose 的剪贴板封装 —— 后者近年改过两轮签名。 */
+/** 复制到系统剪贴板并提示。用平台 API 而不是 Compose 的剪贴板封装 —— 后者近年改过两轮签名。 */
 private fun copyToClipboard(context: android.content.Context, text: String) {
     val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
         as? android.content.ClipboardManager ?: return
     manager.setPrimaryClip(android.content.ClipData.newPlainText("message", text))
+    android.widget.Toast.makeText(context, Res.get(R.string.copied_toast), android.widget.Toast.LENGTH_SHORT).show()
+}
+
+/** 分享纯文本：系统分享面板（ShareCompat）。无分享目标时静默失败，不打断聊天。 */
+private fun sharePlainText(context: android.content.Context, text: String) {
+    runCatching {
+        context.startActivity(
+            androidx.core.app.ShareCompat.IntentBuilder(context)
+                .setText(text)
+                .createChooserIntent(),
+        )
+    }
 }
 
 /** 顶部错误条。可手动关闭，避免一直占据视线。 */

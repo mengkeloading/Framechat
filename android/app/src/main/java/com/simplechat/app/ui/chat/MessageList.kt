@@ -197,6 +197,8 @@ fun MessageList(
     onShare: ((UiMessage) -> Unit)? = null,
     onDeleteSelectionStart: ((UiMessage) -> Unit)? = null,
     onShareExcerpt: ((UiMessage, String) -> Unit)? = null,
+    /** 直接分享整条消息正文（ShareCompat 纯文本），区别于多选分享的 [onShare]。 */
+    onShareContent: (UiMessage) -> Unit = {},
     loadingLabelFor: (String) -> String? = { null },
     loadingWordsUseThemeColor: Boolean = true,
 ) {
@@ -303,6 +305,7 @@ fun MessageList(
                         speakingId == message.id, readAloudAvailable,
                         { onCopy(message) }, { onRegenerate(message) }, { onContinue(message) },
                         { onSpeak(message) }, { onEdit(message) }, onDelete?.let { delete -> { delete(message) } },
+                        onShareContent = { onShareContent(message) },
                         onVariantChange = { onVariantChange(message, it) },
                     )
                 } else if (message.variantCount > 1 && shareSelection?.active != true) {
@@ -414,6 +417,8 @@ private fun MessageRow(
     sharing: Boolean,
     showActions: Boolean,
     onShare: (() -> Unit)?,
+    /** 分享整条正文（ShareCompat）；区别于多选分享的 [onShare]。 */
+    onShareContent: () -> Unit = {},
     onDeleteSelectionStart: (() -> Unit)?,
     onSelectingChange: (SelectionState?) -> Unit,
     canContinue: Boolean,
@@ -596,6 +601,12 @@ private fun MessageRow(
                             inputReport = inputReport,
                         )
                     }
+                    if (showActions && actionable && !sharing) {
+                        UserMessageActions(
+                            onCopy = onCopy,
+                            onRevoke = onRevoke.takeIf { inputFoldText != null },
+                        )
+                    }
                 }
                 if (LocalTypographySettings.current == null) userContent()
                 else TypographyCategory(FontSlot.USER, userContent)
@@ -647,6 +658,7 @@ private fun MessageRow(
                 onSpeak = onSpeak,
                 onEdit = onEdit,
                 onDelete = onDelete,
+                onShareContent = onShareContent,
             )
         }
     }
@@ -960,7 +972,9 @@ private fun InputFoldSection(
     var expanded by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth(0.82f).padding(top = 4.dp)) {
         Text(
-            text = stringResource(R.string.input_fold_title),
+            text = stringResource(
+                if (expanded) R.string.input_fold_collapse else R.string.input_fold_expand,
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { expanded = !expanded },
@@ -1002,6 +1016,29 @@ private fun InputFoldSection(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 用户消息操作栏：复制原话 + 撤回（仅本轮做过输入处理时显示撤回）。
+ * 右对齐跟随气泡方向；与助手操作栏同一套控件尺寸。
+ */
+@Composable
+private fun UserMessageActions(
+    onCopy: () -> Unit,
+    onRevoke: (() -> Unit)? = null,
+) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
+    ) {
+        CopyIconButton(ActionButtonSize, ActionIconSize, colors.processText, stringResource(R.string.action_copy), onCopy)
+        if (onRevoke != null) {
+            Spacer(Modifier.size(ActionGap))
+            ActionIcon(AppIcons.Undo, stringResource(R.string.revoke_input), onRevoke, colors)
         }
     }
 }
@@ -1340,6 +1377,7 @@ private fun MessageActions(
     onSpeak: () -> Unit,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?,
+    onShareContent: () -> Unit = {},
     onVariantChange: ((Int) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
@@ -1378,6 +1416,7 @@ private fun MessageActions(
                 colors,
             )
         }
+        ActionIcon(AppIcons.Share, stringResource(R.string.action_share), onShareContent, colors)
         ActionIcon(AppIcons.Edit, stringResource(R.string.action_edit), onEdit, colors)
         if (onDelete != null) ActionIcon(AppIcons.Trash, stringResource(R.string.action_delete), onDelete, colors)
 
