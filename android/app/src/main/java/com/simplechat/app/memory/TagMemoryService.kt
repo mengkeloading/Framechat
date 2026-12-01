@@ -193,44 +193,57 @@ class TagMemoryService(
         override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): List<String> {
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
-                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
+                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot,
+                mainMergeMin = 0.75f
+            )
+            // 同名强制合并：候选词与现有标签名完全一致（忽略大小写）→ 直接归入老标签
+            val effectivePlan = if (plan.main is TagDecision.Create) {
+                val create = plan.main as TagDecision.Create
+                val sameName = snapshot.firstOrNull {
+                    it.name.equals(create.name, ignoreCase = true) && it.status == "active"
+                }
+                if (sameName != null) {
+                    log("tag:merge_by_name name=\"" + create.name + "\" -> id=" + sameName.id.take(8))
+                    plan.copy(main = TagDecision.Assign(sameName.id, create.score))
+                } else plan
+            } else plan
                 val now = System.currentTimeMillis()
                 val tagIds = mutableListOf<String>()
-                when (plan.main) {
+                when (effectivePlan.main) {
                     is TagDecision.Assign -> {
-                        val id = plan.main.tagId
+                        val id = effectivePlan.main.tagId
                         writeMessageTag(messageId, id, now)
                         userMessageId?.let { writeMessageTag(it, id, now) }
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
-                        log("tag:assign id=" + id + " score=" + fmt(plan.main.score))
+                        log("tag:assign id=" + id + " score=" + fmt(effectivePlan.main.score))
                         moveCentroid(id, query)
                         rememberRecent(id, userMessageId ?: messageId, text)
                         tagIds.add(id)
                     }
                     is TagDecision.Create -> {
                         val id = UUID.randomUUID().toString()
-                        tags.insert(TagEntity(id, plan.main.name, null, encode(query), now, now))
+                        tags.insert(TagEntity(id, effectivePlan.main.name, null, encode(query), now, now))
                         rememberRecent(id, userMessageId ?: messageId, text)
                         writeMessageTag(messageId, id, now)
                         userMessageId?.let { writeMessageTag(it, id, now) }
                         tags.setMessageTag(messageId, id)
                         userMessageId?.let { tags.setMessageTag(it, id) }
-                        val score = if (plan.main.reason == "first") {
+                        val score = if (effectivePlan.main.reason == "first") {
                             "none"
                         } else {
-                            fmt(plan.main.score)
+                            fmt(effectivePlan.main.score)
                         }
                         log(
-                            "tag:new name=\"" + plan.main.name + "\" score=" + score +
+                            "tag:new name=\"" + effectivePlan.main.name + "\" score=" + score +
                                 " total=" + (snapshot.size + 1) +
-                                (plan.main.reason?.let { " reason=" + it } ?: "")
+                                (effectivePlan.main.reason?.let { " reason=" + it } ?: "")
                         )
                         tagIds.add(id)
                     }
                     is TagDecision.Skip -> {
                         clearMessageTag(messageId)
-                        log("tag:skip score=" + fmt(plan.main.score) + " reason=" + plan.main.reason)
+                        log("tag:skip score=" + fmt(effectivePlan.main.score) + " reason=" + effectivePlan.main.reason)
                     }
                     is TagDecision.LimitReached -> {
                         clearMessageTag(messageId)
@@ -239,7 +252,7 @@ class TagMemoryService(
                 }
                 val mainId = tagIds.firstOrNull()
                 if (mainId != null) {
-                    (plan.sub as? SubDecision.Link)?.takeIf { it.tagId != mainId }?.let { link ->
+                    (effectivePlan.sub as? SubDecision.Link)?.takeIf { it.tagId != mainId }?.let { link ->
                         writeMessageTag(messageId, link.tagId, now)
                         userMessageId?.let { writeMessageTag(it, link.tagId, now) }
                         runCatching { links?.link(mainId, link.tagId, now) }
@@ -247,14 +260,65 @@ class TagMemoryService(
                         tagIds.add(link.tagId)
                     }
                     // 话题突变：切断对上一轮标签的继承链；同话题才记共现
-                    if (!plan.mutated) linkFromPrevious(mainId)
+                    if (!effectivePlan.mutated) linkFromPrevious(mainId)
                     // 历史取代：话题切换且新标签强度 > 旧标签强度 × 1.5 → 旧标签 superseded
-                    if (plan.mutated && lastTagId != null && lastTagId != mainId) {
+                    if (effectivePlan.mutated && lastTagId != null && lastTagId != mainId) {
                         checkSuperseded(lastTagId!!, mainId, now)
                     }
                     lastTagId = mainId
                 }
                 lastInputVector = query
+                // 会话内按轮衰减：非主标签的活跃标签每轮乘 turnDecay
+                val activeEntries = mutableListOf<String>()
+                val supersededEntries = mutableListOf<String>()
+                for (tag in snapshot) {
+                    val currentStr = TagStrength.current(tag, now)
+                    if (tag.status == "superseded") {
+                        supersededEntries.add(tag.name + "(strength=" + fmt(currentStr) + ")")
+                    } else if (tag.id != mainId) {
+                        val decayed = currentStr * TagStrength.turnDecay(currentStr)
+                        if (decayed < currentStr - 0.001f) {
+                            tags.updateStrength(
+                                id = tag.id,
+                                strength = decayed,
+                                readCount = tag.readCount,
+                                lastReadAt = tag.lastReadAt,
+                                lastDecayAt = now,
+                                depth = TagStrength.depthOf(decayed),
+                                now = now,
+                            )
+                            log("tag:turn_decay tag=" + tag.id.take(8) + " from=" + fmt(currentStr) + " to=" + fmt(decayed))
+                        }
+                        activeEntries.add(tag.name + "(strength=" + fmt(decayed) + ")")
+                    } else {
+                        activeEntries.add(tag.name + "(strength=" + fmt(currentStr) + ")")
+                    }
+                }
+                // 新标签也加入 active
+                if (mainId != null) {
+                    val mainTag = effectivePlan.main
+                    val mainName = when (mainTag) {
+                        is TagDecision.Assign -> snapshot.firstOrNull { it.id == mainTag.tagId }?.name
+                        is TagDecision.Create -> mainTag.name
+                        else -> null
+                    }
+                    val mainStr = when (mainTag) {
+                        is TagDecision.Assign -> TagStrength.currentOf(
+                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.strength,
+                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.lastDecayAt,
+                            snapshot.firstOrNull { it.id == mainTag.tagId }!!.readCount, now,
+                        )
+                        is TagDecision.Create -> TagStrength.INITIAL
+                        else -> 0f
+                    }
+                    if (mainName != null) {
+                        activeEntries.add(mainName + "(strength=" + fmt(mainStr) + ")")
+                    }
+                }
+                log(
+                    "tag:focus active=[" + activeEntries.joinToString(", ") + "] superseded=[" +
+                        supersededEntries.joinToString(", ") + "]"
+                )
                 tagIds
             }.onFailure { error ->
                 log("tag:error " + error.javaClass.simpleName)
