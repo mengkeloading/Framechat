@@ -26,18 +26,19 @@ object LayeredRecall {
     const val MENTION_MAX = 3
 
     /**
-     * 提及层的强度门槛。
+     * 提及层的强度门槛，与归档线 [TagStrength.ARCHIVE_BELOW] 严格对齐。
      *
      * 三条路径的语义**不同**，别把它们统一：
      * - 精确匹配：不看 strength、也不看洋葱分层 —— 用户自己说出名字或时段词，
      *   多淡都得认，按人类特权强制检索最新摘要或原文
      * - 模糊召回：strength >= [Recall.MIN_STRENGTH]（0.22）—— 主动提起，宁缺毋滥
-     * - mentions：strength >= 0.05 —— 联想通道，挡住它等于让归档标签彻底死掉
+     * - mentions：strength >= 0.08 —— 联想通道；低于归档线的标签完全退场，
+     *   只剩精确点名一条唤醒路径
      *
-     * 「归档」的定义是「不主动提」，不是「不存在」：用户聊到相关话题时，
-     * 它仍应能被联想激活，否则记忆就只剩最近三个月。
+     * 「归档」的定义是「完全退居幕后，只认精确点名」：提及层门槛必须不低于
+     * 归档线，否则归档标签会在联想通道里阴魂不散。
      */
-    const val MENTION_MIN_STRENGTH = 0.05f
+    const val MENTION_MIN_STRENGTH = 0.08f
 
     /** 标签名里的分隔符：按这些切开后再逐词比对。 */
     private val NAME_SEPARATORS = Regex("[\\s，。、·]+")

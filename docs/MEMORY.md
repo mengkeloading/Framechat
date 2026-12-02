@@ -75,7 +75,7 @@
 ```
 ① 精确：标签名切词命中，不看强度（归档也认）
 ② 模糊：cos ≥ Recall.MIN(0.68) 且 strength ≥ 0.22
-③ 提及：strength ≥ 0.05，只列名字
+③ 提及：strength ≥ 0.08（与归档线对齐），只列名字
 ```
 
 **时间词短路**（`RecentMemory.TimeWords`）：命中时间词时在 ①②③ 之前直接给原文，**不提升强度**，且**不受滑动窗口去重限制**：
@@ -119,7 +119,7 @@
 | 名字长度 | 20 | TagMemory |
 | 召回相似度 `Recall.MIN` | 0.68 | TagMemory |
 | 模糊强度门槛 | 0.22 | TagMemory |
-| 提及门槛 | 0.05 | LayeredRecall |
+| 提及门槛（=归档线） | 0.08 | LayeredRecall |
 | 强度上限/初值/提升 | 5.0 / 1.0 / +0.3 | TagStrength |
 | 惩罚（否定/评审/删除） | 0.5 / 0.2 / 0.3 | TagStrength |
 | 归档线 | 0.08 | TagStrength |

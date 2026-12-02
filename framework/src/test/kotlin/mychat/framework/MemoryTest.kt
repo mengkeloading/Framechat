@@ -280,18 +280,29 @@ private fun relatedFilterTests() {
     )
     eq("related: 门槛是 0.2", 0.2f, RelatedNames.MIN_STRENGTH)
 
-    // ⑥ mentions：归档（0.05）仍可联想，彻底淡掉（0.03）才不提
+    // ⑥ mentions：归档线（0.08）对齐——归档（0.05）不再联想；0.09 仍可联想，彻底淡掉（0.03）才不提
     val archivedTag = TagRecord(
         id = "t-a", name = "归档话题", vector = floatArrayOf(0f, 1f),
         strength = 0.05f, lastDecayAt = NOW, mentions = listOf("旧后台"),
     )
     eq(
-        "mentions: 0.05 仍可联想",
-        LayeredRecall.MENTION,
+        "mentions: 归档 0.05 不再联想",
+        LayeredRecall.MISS,
         LayeredRecall.recall(
             text = "那个旧后台还在吗",
             query = floatArrayOf(1f, 0f),
             tags = listOf(archivedTag),
+            now = NOW,
+        ).reason
+    )
+    val fadingTag = archivedTag.copy(id = "t-f", strength = 0.09f)
+    eq(
+        "mentions: 0.09 仍可联想",
+        LayeredRecall.MENTION,
+        LayeredRecall.recall(
+            text = "那个旧后台还在吗",
+            query = floatArrayOf(1f, 0f),
+            tags = listOf(fadingTag),
             now = NOW,
         ).reason
     )
@@ -492,7 +503,7 @@ private fun layeredRecallTests() {
         eq("archive: 模糊不召回", LayeredRecall.MISS, result.reason)
     }
 
-    // ③ 3. 归档（强度 0.05）仍能被 mentions 联想起来
+    // ③ 3. 归档（强度 0.05）不再被 mentions 联想——门槛与归档线严格对齐
     run {
         val result = LayeredRecall.recall(
             text = "那个旧话题乙还在吗",
@@ -505,7 +516,7 @@ private fun layeredRecallTests() {
             ),
             now = NOW,
         )
-        eq("archive: mentions 仍可联想", LayeredRecall.MENTION, result.reason)
+        eq("archive: mentions 不再联想", LayeredRecall.MISS, result.reason)
     }
 }
 
