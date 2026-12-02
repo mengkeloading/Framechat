@@ -202,7 +202,6 @@ class TagMemoryService(
                 .onFailure { log("link:fail " + it.javaClass.simpleName) }
         }
 
-        /** 与某个标签共现最多的标签名（最多 5 个）。 */
         /**
          * 「相关标签」：按共现次数取前 3 个标签名（DAO 的 LIMIT 3 查询）。
          *
@@ -210,7 +209,7 @@ class TagMemoryService(
          */
         private suspend fun relatedNames(tagId: String): List<String> {
             val dao = links ?: return emptyList()
-            return runCatching { dao.linksOf(tagId) }.getOrDefault(emptyList())
+            return runCatching { dao.relatedTagNames(tagId) }.getOrDefault(emptyList())
         }
 
         /** 打标：与检索用同一份快照，新建的标签本轮不参与召回。 */

@@ -235,7 +235,7 @@ interface TagLinkDao {
             "WHERE l.fromTag = :tagId AND l.toTag != :tagId " +
             "ORDER BY l.coCount DESC LIMIT 3"
     )
-    suspend fun linksOf(tagId: String): List<String>
+    suspend fun relatedTagNames(tagId: String): List<String>
 
     /** 每个标签作为 fromTag 的关联数（有向出度）。 */
     @Query("SELECT fromTag AS tagId, COUNT(*) AS links FROM tag_links GROUP BY fromTag")
