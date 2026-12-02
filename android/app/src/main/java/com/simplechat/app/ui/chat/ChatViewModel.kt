@@ -114,6 +114,21 @@ import com.simplechat.app.net.mentionsRecentGeneratedImage
  *   （≈ 一帧一次，对齐官方 demo 的 rAF 节拍），避免每个 token 都触发列表重组（§8）。
  * - **不发送 `reasoning_content`**：本期不带 `tools`，官方明确无需回传（§11.1）。
  */
+/**
+ * 调试壳子本轮快照：顶部状态栏与气泡细节的数据源。
+ * 发消息时刷新，进程重启即丢（调试信息不持久化）。
+ */
+@Immutable
+data class DebugTurnState(
+    val butlerId: String,
+    val butlerMode: String,
+    val skillId: String?,
+    val confidence: Float?,
+    val recallBlock: String?,
+    val userText: String,
+    val hookText: String?,
+)
+
 class ChatViewModel(
     private val chatApi: ChatApi,
     private val settingsStore: SettingsStore,
@@ -374,21 +389,7 @@ class ChatViewModel(
         send(original.content)
     }
 
-    /**
- * 调试壳子本轮快照：顶部状态栏与气泡细节的数据源。
- */
-@Immutable
-data class DebugTurnState(
-    val butlerId: String,
-    val butlerMode: String,
-    val skillId: String?,
-    val confidence: Float?,
-    val recallBlock: String?,
-    val userText: String,
-    val hookText: String?,
-)
-
-/** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。查询失败降级为空列表。 */
+    /** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。查询失败降级为空列表。 */
     fun loadTags() {
         viewModelScope.launch {
             tagsLoading = true
