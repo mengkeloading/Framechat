@@ -306,7 +306,7 @@ check(logs.any { it.startsWith("recall:exact") && it.contains("archived=1") })
 
 ### 做法
 
-`Tagger` 产出名字时，同时产出切词后的 `mentions`（与查询侧同一套切词函数，避免两套规则）。`TagMemoryService.tag()` 首次创建标签时写入；摘要生成时再用 `MENTIONS:` 覆盖（现有行为）。
+`Tagger` 产出名字时，同时产出切词后的 `mentions`（与查询侧同一套切词函数，避免两套规则）。`TagMemoryService.tag()` 首次创建标签时写入；摘要生成时模型输出 JSON 的 `mentions` 字段覆盖。
 
 ### 验收
 

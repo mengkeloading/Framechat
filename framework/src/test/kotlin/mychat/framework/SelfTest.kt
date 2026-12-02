@@ -998,7 +998,7 @@ private fun compressInputTests() = kotlinx.coroutines.runBlocking {
     val summarizer = object : mychat.framework.memory.compress.Summarizer {
         override suspend fun summarize(prompt: String): String {
             captured += prompt
-            return prompt.substringAfter("对话：").trim()
+            return """{"summary": "决定用 Kotlin 重写，先不动数据库。", "mentions": ["旧后台"]}"""
         }
     }
 
@@ -1014,10 +1014,10 @@ private fun compressInputTests() = kotlinx.coroutines.runBlocking {
         prompt.contains("[assistant] 我猜你可能还想换掉数据库"),
         prompt.take(400)
     )
-    // 但 prompt 明确禁止把它当事实记下来
+    // 但 prompt 明确只管用户明确说过的事
     check(
-        "compress: 提示词禁止推测",
-        prompt.contains("不要记录你的推测"),
+        "compress: 提示词只记明确说过的事",
+        prompt.contains("只记录用户明确说过的事"),
         prompt.take(400)
     )
 
@@ -1029,6 +1029,8 @@ private fun compressInputTests() = kotlinx.coroutines.runBlocking {
         write != null && write.sources.all { it.startsWith("msg:") },
         write?.sources.toString()
     )
+    eq("compress: JSON 正文落摘要", "决定用 Kotlin 重写，先不动数据库。", write?.text)
+    eq("compress: JSON mentions 落库", listOf("旧后台"), write?.mentions)
 }
 
 private class FakeTags(private val tags: List<CompressibleTag>) : ConsolidationSource {
@@ -1330,18 +1332,30 @@ private fun promptTests() {
         level = 1,
     )
     check(
-        "prompt: 含四要素",
+        "prompt: L1 含四要素",
         prompt.contains("决定") && prompt.contains("待办") &&
             prompt.contains("未决") && prompt.contains("事实"),
         prompt.take(200)
     )
-    check("prompt: 要求丢弃寒暄", prompt.contains("寒暄"), prompt)
-    check("prompt: 不用列表符号", prompt.contains("不要用列表符号"), prompt)
-    check("prompt: 字数限制在里面", prompt.contains("200 字以内"), prompt)
+    check("prompt: L1 要求丢弃寒暄", prompt.contains("寒暄"), prompt)
+    check("prompt: L1 保留原话措辞", prompt.contains("保留用户原话措辞"), prompt)
+    check("prompt: L1 字数限制在里面", prompt.contains("200 字以内"), prompt)
     check(
-        "prompt: L3 更短",
-        DefaultCompressor.buildPrompt("x", 40, 3).contains("不超过 40 字"),
+        "prompt: 统一要求 JSON 输出",
+        prompt.contains("""{"summary": """") && prompt.contains(""""mentions": [""""),
+        prompt
+    )
+    check(
+        "prompt: L3 极简骨架",
+        DefaultCompressor.buildPrompt("x", 40, 3).contains("40 字以内") &&
+            DefaultCompressor.buildPrompt("x", 40, 3).contains("优先保留：核心事实、未决问题"),
         DefaultCompressor.buildPrompt("x", 40, 3)
+    )
+    check(
+        "prompt: L4 提炼事件短语",
+        DefaultCompressor.buildPrompt("x", 12, 4).contains("核心事件短语") &&
+            DefaultCompressor.buildPrompt("x", 12, 4).contains("放弃保留原话措辞"),
+        DefaultCompressor.buildPrompt("x", 12, 4)
     )
 }
 

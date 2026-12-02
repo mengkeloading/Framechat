@@ -97,11 +97,11 @@
 
 ## 5. 压缩链与整理
 
-**逐层压缩**（`Compressor`）：`goalLevel = currentLevel + 1`，不跳层。目标长度 L1/L2/L3/L4 = 200/100/40/12 字。输入是**该标签下全部 user + assistant 消息**（`[role] content` 拼接），`sourceRefs` 含全部消息 id。prompt 明确要求"只记录用户明确说过的事、你给出的代码和方案，不记录推测/寒暄"。
+**逐层压缩**（`Compressor`）：`goalLevel = currentLevel + 1`，不跳层。目标长度 L1/L2/L3/L4 = 200/100/40/12 字。输入是**该标签下全部 user + assistant 消息**（`[role] content` 拼接），`sourceRefs` 含全部消息 id。prompt 按层分三段（L1 保细节/四要素/原话措辞，L2-L3 提炼骨架/优先核心事实与未决，L4 提炼成核心事件短语），统一要求 JSON 输出。
 
 **间隔**（`LevelPolicy`，双锚点）：时间锚点 = `lastSeenAt>0 ? lastSeenAt : createdAt`，每闲置满 `LAYER_DAYS = 7` 天剥一层，夹在 0..4，一次只压一层；数据锚点 = `totalChars > 2000` 或 `messageCount > 15`——只有时间到但数据太少 → `DATA_POOR` 保持全量不压。`force` 路径无视数据锚点。
 
-**mention 提取**：摘要末尾 `MENTIONS: A, B`（最多 5 个），正文剥掉该行。
+**mention 提取**：模型输出 JSON `{"summary": ..., "mentions": [...]}`（最多 5 个），`parseOutput` 解析，解析失败整段兜底当 summary、mentions 置空。
 
 **整理**（`Consolidator`）：每 12 小时一次，`maxPerRun = 5`，报告 `scanned / compressed / notDueWindow(=DATA_POOR) / notDueStrength(=AT_LEVEL) / noSource / compressSkipped / failed / capped / durationMs`。
 

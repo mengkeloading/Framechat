@@ -51,7 +51,7 @@ data class CompressionWrite(
     /** `["msg:<id>", …]` 或 `["sum:<id>"]` */
     val sources: List<String>,
     val now: Long,
-    /** 摘要末尾那行 `MENTIONS:` 解析出的其他话题名。 */
+    /** JSON `mentions` 字段解析出的其他话题名。 */
     val mentions: List<String> = emptyList(),
 )
 
@@ -120,13 +120,13 @@ class DefaultCompressor(
             }
         if (out.isNullOrBlank()) return fail(tagId, toLevel, "llm_empty")
 
-        // 摘要正文与 MENTIONS 分开：正文落摘要，话题名落 tags.mentions
-        val parsed = mychat.framework.memory.Mentions.extract(out)
-        val text = parsed.summary.ifBlank { out.trim() }
-        if (parsed.mentions.isNotEmpty()) {
+        // 摘要正文与 mentions 分开：正文落摘要，话题名落 tags.mentions
+        val (parsedSummary, mentions) = parseOutput(out)
+        val text = parsedSummary.ifBlank { out.trim() }
+        if (mentions.isNotEmpty()) {
             log(
-                "compress:mentions tag=" + tagId + " count=" + parsed.mentions.size +
-                    " names=" + parsed.mentions.joinToString(",")
+                "compress:mentions tag=" + tagId + " count=" + mentions.size +
+                    " names=" + mentions.joinToString(",")
             )
         }
         val summaryId = newId()
@@ -139,7 +139,7 @@ class DefaultCompressor(
                     text = text,
                     sources = sources,
                     now = clock(),
-                    mentions = parsed.mentions,
+                    mentions = mentions,
                 )
             )
         }.getOrElse { error ->
@@ -166,51 +166,118 @@ class DefaultCompressor(
 
     companion object {
 
+        /** mentions 最多留几个：再多就不是"提到过"，是"什么都提到了"。 */
+        private const val MAX_MENTIONS = 5
+
         /**
-         * 压缩提示词：按「会议纪要四要素」组织。
+         * 压缩提示词：按目标层拼不同指令，统一要求 JSON 输出。
          *
-         * 为什么不是"压到 N 字以内"了事：字数约束只会让模型砍尾巴，
-         * 而真正该留的是决定、待办、未决、事实这四类。
+         * 为什么分三层而不是一个 Prompt 加一句"更短"：深层要的是抽象
+         * （L4 提炼成事件短语），浅层要的是细节（决定/待办/原话措辞），
+         * 指令混在一个大杂烩里会让模型两头都做不到。
          */
         fun buildPrompt(input: String, maxLen: Int, level: Int): String {
-            val extra = when (level) {
-                1 -> ""
-                2 -> "这段还要更短：只留要点，一句话一个。"
-                3 -> "压成一句话，不超过 40 字。"
-                else -> "压成 12 字以内的短语。"
+            val task = when (level) {
+                1 ->
+                    "把下面的对话压缩成 $maxLen 字以内的纪要。" +
+                        "必须保留：决定、待办、未决、事实。" +
+                        "保留用户原话措辞。只记录用户明确说过的事和给出的代码。" +
+                        "丢弃：寒暄、过程描述、废话。"
+                2, 3 ->
+                    "把下面的对话压缩成 $maxLen 字以内的极其精简的摘要。" +
+                        "优先保留：核心事实、未决问题。" +
+                        "丢弃：所有修饰词、解释性内容、寒暄。直接给出核心结论。"
+                else ->
+                    "把这段对话提炼成一个 $maxLen 字以内的核心事件短语。" +
+                        "放弃保留原话措辞，要求极高抽象化（例如：\"用户学Kotlin协程\"）。" +
+                        "只输出这个短语，不要解释。"
             }
             return """
-                把下面的对话压缩成一段纪要，$maxLen 字以内。
+                $task
 
-                必须包含（有就写，没有就跳过）：
-                - 决定：用户明确做出的选择
-                - 待办：还没做的事
-                - 未决：还在讨论的问题
-                - 事实：客观信息（技术栈、项目名、时间等）
+                只输出 JSON，不要输出别的：
+                {"summary": "这里写摘要内容", "mentions": ["话题1", "话题2"]}
 
-                只记录用户明确说过的事、你给出的代码和方案。
-                不要记录你的推测（比如"这个 App 可能是…"）、寒暄、反问。
-
-                必须丢弃：
-                - 寒暄、客套话
-                - 过程描述（"我看看""让我想想"）
-                - 重复的内容
-                - 你自己的建议（除非用户明确采纳）
-
-                保留用户的原话措辞（如果能）。
-
-                另外，提取这段对话里"提到过的其他话题名"，最多 5 个。
-                输出格式在摘要末尾：
-
-                MENTIONS: 话题A, 话题B
-
-                （如果没提到任何别的话题，就不输出这行）
-
-                写成一到三段短句，不要用列表符号。（$extra）
+                summary 写摘要正文；mentions 提取这段对话里提到过的其他话题名，最多 $MAX_MENTIONS 个，没有就空数组。
 
                 对话：
                 $input
             """.trimIndent()
+        }
+
+        /**
+         * 解析模型返回的 JSON：`{"summary": "...", "mentions": [...]}`。
+         *
+         * 为什么手写而不用 JSON 库：framework 是纯脚本构建（见 build.sh），不引
+         * 第三方依赖；格式被提示词钉死成这一个形状，手写解析足够。
+         *
+         * 模型偶尔不守约（包了 ```json 围栏、字段缺失、括号没闭合）→ 整段兜底当
+         * summary，mentions 置空。压缩链路不该因为模型抽风而失败。
+         */
+        fun parseOutput(raw: String): Pair<String, List<String>> {
+            val text = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            if (text.isEmpty()) return "" to emptyList()
+            return runCatching {
+                val summary = readString(text, "summary")
+                    ?: return@runCatching text to emptyList()
+                val mentions = readStringArray(text, "mentions").orEmpty()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it.length <= 20 }
+                    .distinct()
+                    .take(MAX_MENTIONS)
+                summary to mentions
+            }.getOrElse { text to emptyList() }
+        }
+
+        /** 读 `"key": "value"` 里的字符串值；形状不对返回 null。 */
+        private fun readString(text: String, key: String): String? {
+            val k = text.indexOf("\"$key\"")
+            if (k < 0) return null
+            val colon = text.indexOf(':', k + key.length + 2)
+            if (colon < 0) return null
+            val open = text.indexOf('"', colon)
+            if (open < 0) return null
+            val sb = StringBuilder()
+            var i = open + 1
+            while (i < text.length) {
+                val c = text[i]
+                if (c == '\\') {
+                    // 宽松处理：未知转义按字面字符落下，宁可留下残字也不让整段摘要作废
+                    val n = text.getOrNull(i + 1) ?: return null
+                    sb.append(
+                        when (n) {
+                            'n' -> '\n'
+                            't' -> '\t'
+                            'r' -> '\r'
+                            else -> n
+                        },
+                    )
+                    i += 2
+                } else if (c == '"') {
+                    return sb.toString()
+                } else {
+                    sb.append(c)
+                    i++
+                }
+            }
+            return null
+        }
+
+        /** 读 `"key": ["a", "b"]`；形状不对返回 null（调用方按空数组处理）。 */
+        private fun readStringArray(text: String, key: String): List<String>? {
+            val k = text.indexOf("\"$key\"")
+            if (k < 0) return null
+            val b = text.indexOf('[', k)
+            if (b < 0) return null
+            val e = text.indexOf(']', b)
+            if (e < 0) return null
+            val inner = text.substring(b + 1, e)
+            if (inner.isBlank()) return emptyList()
+            return inner.split(',').map { it.trim().trim('"') }.filter { it.isNotEmpty() }
         }
 
         /** sourceRefs 的 JSON 形态：`["msg:a","msg:b"]`。 */

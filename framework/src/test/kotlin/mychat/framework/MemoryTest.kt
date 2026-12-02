@@ -12,6 +12,7 @@ import mychat.framework.memory.TagRecord
 import mychat.framework.memory.MemoryGate
 import mychat.framework.memory.MemoryFeedback
 import mychat.framework.memory.Mentions
+import mychat.framework.memory.compress.DefaultCompressor
 import mychat.framework.memory.TagCentroid
 import mychat.framework.embedding.Vectors
 import mychat.framework.memory.MemoryItem
@@ -176,24 +177,26 @@ private fun taggingTests() {
 // ---------- mentions 与质心 ----------
 
 private fun mentionsTests() {
-    // 1. 有 MENTIONS 行 → 拆出来，正文不含该行
-    val parsed = Mentions.extract("决定用 Kotlin 重写。\nMENTIONS: 旧后台, 部署脚本")
-    eq("mentions: 解析", listOf("旧后台", "部署脚本"), parsed.mentions)
-    eq("mentions: 正文去掉该行", "决定用 Kotlin 重写。", parsed.summary)
+    // 1. 合法 JSON → 拆出 summary 与 mentions
+    val parsed = DefaultCompressor.parseOutput("""{"summary": "决定用 Kotlin 重写。", "mentions": ["旧后台", "部署脚本"]}""")
+    eq("mentions: JSON 解析", listOf("旧后台", "部署脚本"), parsed.second)
+    eq("mentions: JSON 正文", "决定用 Kotlin 重写。", parsed.first)
 
-    // 2. 没有这一行 → 空
-    eq("mentions: 没有则为空", emptyList<String>(), Mentions.extract("没有提到别的话题。").mentions)
+    // 2. 非法 JSON / 没按格式 → 全文兜底，mentions 空
+    val fallback = DefaultCompressor.parseOutput("决定用 Kotlin 重写。\n随便写的段落")
+    eq("mentions: 非法 JSON 兜底", "决定用 Kotlin 重写。\n随便写的段落", fallback.first)
+    eq("mentions: 兜底 mentions 为空", emptyList<String>(), fallback.second)
 
     // 3. 超过 5 个只取前 5
-    val many = Mentions.extract("摘要\nMENTIONS: A, B, C, D, E, F, G")
-    eq("mentions: 最多五个", 5, many.mentions.size)
-    eq("mentions: 取前面那些", listOf("A", "B", "C", "D", "E"), many.mentions)
+    val many = DefaultCompressor.parseOutput("""{"summary": "摘要", "mentions": ["A","B","C","D","E","F","G"]}""")
+    eq("mentions: 最多五个", 5, many.second.size)
+    eq("mentions: 取前面那些", listOf("A", "B", "C", "D", "E"), many.second)
 
     // 4. 解析结果进 TagRecord → mention 层能命中
     val tag = TagRecord(
         id = "t", name = "老项目", vector = floatArrayOf(0f, 1f),
         strength = 1f, lastDecayAt = NOW,
-        mentions = Mentions.extract("摘要\nMENTIONS: 旧后台").mentions,
+        mentions = listOf("旧后台"),
     )
     val result = LayeredRecall.recall(
         text = "那个旧后台还在吗",
