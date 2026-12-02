@@ -116,6 +116,7 @@ object Tagger {
         subQuery: FloatArray?,
         prevInput: FloatArray?,
         tags: List<TagRecord>,
+        extractor: TagNameExtractor = RegexTagNameExtractor,
         mainMergeMin: Float = MAIN_MERGE_MIN,
         subMainMin: Float = SUB_MAIN_MIN,
         subExistingMin: Float = SUB_EXISTING_MIN,
@@ -135,25 +136,61 @@ object Tagger {
             return TagPlan(TagDecision.Skip(0f, "no_info"), SubDecision.None, mutated)
         }
 
-        val mainName = TagNameSanitizer.extract(inputText)
+        val mainName = extractor.extract(inputText)
         // 同名强制合并：候选词与现有标签名完全一致（忽略大小写）→ 直接归入老标签，跳过 embedding
         val sameNameTag = mainName?.let { name ->
             tags.firstOrNull { it.name.equals(name, ignoreCase = true) && it.status == "active" }
         }
+        // 字面包含补丁：候选词与现有标签有明确包含关系（双向子串或 ≥2 字公共子串）→
+        // 即使向量没到阈值也强制归入，缓解同话题分裂（如「协程代码」与「Kotlin 协程」）
+        val overlapTag = mainName?.let { name ->
+            tags.firstOrNull { it.status == "active" && literalOverlap(name, it.name) }
+        }
         val best = tags.maxByOrNull { cosine(query, it.vector) }
         val main = when {
             // 规则没抽到词不等于没话题：向量兜底 —— 够像就归入现有标签，
-            // 否则用首句截断建名，不让这一轮彻底失忆
-            mainName == null -> planNoName(trimmed, best, query, mainMergeMin, maxTags, tags.size)
+            // 否则用兜底名建名，不让这一轮彻底失忆
+            mainName == null -> planNoName(trimmed, best, query, extractor, mainMergeMin, maxTags, tags.size)
             sameNameTag != null -> TagDecision.Assign(sameNameTag.id, 1.0f)
+            overlapTag != null -> TagDecision.Assign(overlapTag.id, cosine(query, overlapTag.vector))
             best != null && cosine(query, best.vector) >= mainMergeMin ->
                 TagDecision.Assign(best.id, cosine(query, best.vector))
             tags.size >= maxTags -> TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)
             else -> TagDecision.Create(mainName, best?.let { cosine(query, it.vector) } ?: 0f, reason = if (tags.isEmpty()) "first" else null)
         }
 
-        val sub = planSub(outputText, subQuery, main, best, query, tags, subMainMin, subExistingMin)
+        val sub = planSub(outputText, subQuery, main, best, query, tags, extractor, subMainMin, subExistingMin)
         return TagPlan(main, sub, mutated)
+    }
+
+    /**
+     * 字面包含关系：去空格后一方含另一方，或公共子串 ≥2 字。
+     *
+     * 只对两边都 ≥4 字的标签生效：短名太泛（「话题二」与「话题三」共享
+     * 「话题」），包含关系没有信息量。
+     * 标签名都 ≤15 字，DP 求最长公共子串的开销可忽略。
+     */
+    private fun literalOverlap(a: String, b: String): Boolean {
+        if (minOf(a.length, b.length) < 4) return false
+        val x = a.replace(" ", "")
+        val y = b.replace(" ", "")
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x.contains(y) || y.contains(x)) return true
+        val n = x.length
+        val m = y.length
+        var best = 0
+        var prev = IntArray(m + 1)
+        for (i in 1..n) {
+            val cur = IntArray(m + 1)
+            for (j in 1..m) {
+                if (x[i - 1] == y[j - 1]) {
+                    cur[j] = prev[j - 1] + 1
+                    if (cur[j] > best) best = cur[j]
+                }
+            }
+            prev = cur
+        }
+        return best >= 2
     }
 
     /** 规则提不出名字时的向量兑底；见 [plan]。 */
@@ -161,11 +198,12 @@ object Tagger {
         trimmed: String,
         best: TagRecord?,
         query: FloatArray,
+        extractor: TagNameExtractor,
         mainMergeMin: Float,
         maxTags: Int,
         tagCount: Int,
     ): TagDecision {
-        val fallback = TagNameSanitizer.fallbackName(trimmed)
+        val fallback = extractor.fallbackName(trimmed)
         if (fallback == null) return TagDecision.Skip(0f, "no_info")
         if (tagCount >= maxTags) return TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)
         // 与现有标签够像 → 归入，内容留在老标签下；否则用兑底名新建
@@ -184,10 +222,11 @@ object Tagger {
         best: TagRecord?,
         query: FloatArray,
         tags: List<TagRecord>,
+        extractor: TagNameExtractor,
         subMainMin: Float,
         subExistingMin: Float,
     ): SubDecision {
-        if (TagNameSanitizer.extract(outputText) == null || subQuery == null) return SubDecision.None
+        if (extractor.extract(outputText) == null || subQuery == null) return SubDecision.None
         // 主标签没打上（寒暄/否定）：这一轮没有话题，副标签不单独存在
         if (main is TagDecision.Skip) return SubDecision.None
         // 主标签向量：归入时取目标标签，新建时就是本轮输入向量

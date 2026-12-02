@@ -35,6 +35,8 @@ class TagMemoryService(
     private val links: com.simplechat.app.db.TagLinkDao? = null,
     private val messageTags: com.simplechat.app.db.MessageTagDao? = null,
     private val compressor: mychat.framework.memory.compress.Compressor? = null,
+    private val extractor: mychat.framework.memory.TagNameExtractor =
+        mychat.framework.memory.RegexTagNameExtractor,
 ) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
@@ -226,7 +228,9 @@ class TagMemoryService(
         override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): List<String> {
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
-                val plan = Tagger.plan(text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot)
+                val plan = Tagger.plan(
+                    text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot, extractor,
+                )
                 val now = System.currentTimeMillis()
                 val tagIds = mutableListOf<String>()
                 var decayCount = 0

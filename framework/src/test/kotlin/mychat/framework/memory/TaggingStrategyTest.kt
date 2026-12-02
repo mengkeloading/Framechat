@@ -136,4 +136,44 @@ private fun strategyTests() {
     check("主候选提不出 → 跳过", p6.main is TagDecision.Skip, p6.main.toString())
     eq("主候选跳过原因", "no_info", (p6.main as? TagDecision.Skip)?.reason)
     eq("主跳过则副标签不关联", SubDecision.None, p6.sub)
+
+    // 字面包含补丁：抽出「协程代码」，已有「Kotlin 协程」→ 向量再低也强制归入
+    val coroutine = TagRecord("coroutine", "Kotlin 协程", null, vec(0f, 0f, 1f))
+    val overlap = Tagger.plan(
+        inputText = "帮我看看协程的代码",
+        outputText = "",
+        query = vec(1f, 0f, 0f),
+        subQuery = null,
+        prevInput = null,
+        tags = listOf(coroutine),
+    )
+    check("包含关系强制归入", overlap.main is TagDecision.Assign, overlap.main.toString())
+    eq("包含归入的 id", "coroutine", (overlap.main as? TagDecision.Assign)?.tagId)
+
+    // 提取器注入：换掉正则实现，plan 用注入的那个
+    val fake = object : TagNameExtractor {
+        override fun extract(text: String): String? = "注入的标签"
+        override fun fallbackName(text: String, minLength: Int): String? = null
+    }
+    val injected = Tagger.plan(
+        inputText = "随便一句话",
+        outputText = "",
+        query = vec(0f, 0f, 1f),
+        subQuery = null,
+        prevInput = null,
+        tags = emptyList(),
+        extractor = fake,
+    )
+    eq("注入的提取器生效", "注入的标签", (injected.main as? TagDecision.Create)?.name)
+
+    // 短名共享 2 字公共子串不算包含：「话题二」「话题三」是不同话题（向量正交，只有包含能合并）
+    val shortNames = Tagger.plan(
+        inputText = "话题二",
+        outputText = "回答二",
+        query = vec(1f, 0f, 0f),
+        subQuery = null,
+        prevInput = null,
+        tags = listOf(tag("t3", 0f, 1f, 0f).copy(name = "话题三")),
+    )
+    check("短名共享子串不合并", shortNames.main is TagDecision.Create, shortNames.main.toString())
 }
