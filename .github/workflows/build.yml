@@ -74,14 +74,23 @@ jobs:
           echo "开始编译..."
           chmod +x gradlew
           set +e
-          ./gradlew assembleDebug --stacktrace --console=plain > assemble-debug.log 2>&1
+          ./gradlew assembleDebug --stacktrace --console=plain > build_debug.log 2>&1
           CODE=$?
           set -e
-          echo "== Kotlin 编译错误（e: 行）=="
-          grep -E "^e: |^FAILURE:|^What went wrong" assemble-debug.log || true
+          echo "== 关键错误行（error / e: / FAILURE）=="
+          grep -iE "error|e: |FAILURE:" build_debug.log | tail -n 100 || true
           echo "== 日志末尾 80 行 =="
-          tail -n 80 assemble-debug.log
+          tail -n 80 build_debug.log
           exit $CODE
+
+      # 完整构建日志归档：控制台被截断时，下载这个 artifact 看全部
+      - name: 归档完整构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-build-log
+          path: android/build_debug.log
+          if-no-files-found: warn
 
       # artifact 的 size 是压缩包，不是 APK 真实体积；这里打一遍
       - name: 记录 APK 真实体积
@@ -165,5 +174,4 @@ jobs:
           path: |
             android/app/build/reports/**
             android/build/reports/**
-            android/assemble-debug.log
           if-no-files-found: ignore
