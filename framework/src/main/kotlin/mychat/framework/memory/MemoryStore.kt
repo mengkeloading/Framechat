@@ -11,6 +11,8 @@ import mychat.framework.entity.TagSummary
  *
  * 全流程 fail-open：[begin] 返回 null 表示这一轮没有记忆参与（开关关闭、向量模型
  * 未就绪、算不出向量），调用方必须能照常发请求。
+ *
+ * 积木法则：接口即插槽，方法签名冻结；替换实现只动宿主侧装配点。
  */
 interface MemoryStore {
 

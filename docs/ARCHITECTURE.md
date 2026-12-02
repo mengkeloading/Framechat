@@ -25,6 +25,15 @@
 
 **"尖叫的架构"**：目录结构本身要能看出业务依赖方向——由 `scripts/arch-check.sh` 四条规则机器守护（见 §2），依赖违规进 CI 即失败。本项目的现状与目标差距已在各文档量化（`ui→data` ratchet 基线、`ChatTurn` 双组装、Facade 未做），解法是**渐进迁移 + 接缝**，不是重写。
 
+**积木法则（乐高化）**：所有功能模块是独立可无损替换的积木，四条不可违反——
+
+1. **接口即插槽**：任何能力（记忆存储、路由管家、文本嵌入、工具调用、技能加载）都必须有明确的 `interface`。升级或替换时**接口方法签名冻结**——想加功能只能新增接口（子接口），绝不改老接口。
+2. **积木绝不交叉引用**：管家（Butler）代码不许 `import` Room；记忆（Memory）代码不许 `import` UI / Android。积木 A 需要积木 B 的数据，只能经接口参数传递，不许直接调用 B 的实现类。
+3. **独立升级（零感替换）**：换实现（如 `LocalVectorRouter` → `OnnxRouter`）只需新建实现类 + 在 DI 工厂（`App.kt` 的工厂 Map）换一行；核心管线（`HookRunner`、`ChatViewModel`）一行不改。
+4. **数据契约纯净**：积木间传递的 DTO / Entity 必须是纯数据类，不许携带 `Context` / `View` / `Cursor` 等与 Android 绑定的对象。
+
+现状核验（`scripts/arch-check.sh` + 全量扫描）：framework 侧 20 个接口全部插槽化；framework 零 `android` / `androidx` / `com.simplechat` import；`ButlerRouterManager` 吃工厂 Map，装配点在 `App.kt`；`CompressionSource` / `ConsolidationSource` 返回纯数据类（`CompressionTag` / `CompressibleTag` 等）；`TagMemoryService`、`RoomMemoryDirectory`、`OnnxTextEmbedder` 等 App 侧类都只是接口的积木实例。
+
 ---
 
 ## 0. 定位

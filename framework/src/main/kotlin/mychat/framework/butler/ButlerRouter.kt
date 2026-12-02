@@ -11,6 +11,7 @@ package mychat.framework.butler
  * 路由是「这一句话像不像这个技能」的纯判断，带上历史只会把上一轮的语义带进来。
  */
 interface ButlerRouter {
+    // 积木法则：接口即插槽，签名冻结；换路由实现（如 OnnxRouter）只动 App.kt 工厂 Map。
 
     val id: String
 

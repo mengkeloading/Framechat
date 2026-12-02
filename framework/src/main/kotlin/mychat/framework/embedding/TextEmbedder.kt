@@ -5,6 +5,7 @@ package mychat.framework.embedding
  * 路由与判断只依赖这个接口。
  */
 interface TextEmbedder {
+    // 积木法则：接口即插槽；换嵌入实现只动装配点。
 
     /** 模型是否已就绪。未就绪时路由应走兜底，而不是拿错误分数判 below_min。 */
     val ready: Boolean get() = true

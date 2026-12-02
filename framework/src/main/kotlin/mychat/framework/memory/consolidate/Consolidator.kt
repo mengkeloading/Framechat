@@ -66,6 +66,7 @@ data class CompressibleTag(
 
 /** 取可压缩的标签。App 侧用 Room 实现。 */
 interface ConsolidationSource {
+    // 积木法则：只返回纯数据类（CompressibleTag），实现（Room 侧）不外泄 Entity。
     suspend fun compressible(): List<CompressibleTag>
 }
 

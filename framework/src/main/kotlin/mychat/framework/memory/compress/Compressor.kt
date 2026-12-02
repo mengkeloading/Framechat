@@ -57,6 +57,7 @@ data class CompressionWrite(
 
 /** 取数与落库。App 侧用 Room 实现，测试用内存实现。 */
 interface CompressionSource {
+    // 积木法则：入参出参全是纯数据类（CompressionTag 等），零 Android 对象。
     suspend fun tag(tagId: String): CompressionTag?
     suspend fun messagesOf(tagId: String): List<CompressionMessage>
     suspend fun summaryOf(tagId: String, level: Int): CompressionSummary?

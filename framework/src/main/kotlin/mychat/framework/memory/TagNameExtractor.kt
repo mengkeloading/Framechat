@@ -5,6 +5,8 @@ package mychat.framework.memory
  *
  * Tagger 只依赖这个接口，不直接依赖任何具体实现 ——
  * 以后接 ONNX 端侧模型时换一个实现即可，无需改动打标决策逻辑。
+ *
+ * 积木法则：接口即插槽，签名冻结；换提取策略只换实现实例。
  */
 interface TagNameExtractor {
 
