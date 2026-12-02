@@ -896,8 +896,11 @@ class ChatViewModel(
 
     // ── 设置 ──────────────────────────────────────────────
 
-    /** 当前管家 id，供输入栏显示对应图标。 */
+    /** 当前管家 id，供输入栏显示对应图标（类型判定仍用它）。 */
     val butlerId: String get() = stored.butlerId
+
+    /** 当前技能路由模式：极速 / 智能 / 单核 / 双核 / 关闭。 */
+    val butlerMode: String get() = stored.butlerMode
 
     /** ⚛ 面板：思考档位接的是会话级 reasoningLevel，不是模块开关。 */
     val thinkingLevel: ReasoningLevel get() = settings.reasoningLevel
@@ -926,12 +929,12 @@ class ChatViewModel(
         }
     }
 
-    /** 切换管家：语义 / 关键词 / 关闭。下一轮生效，当前这轮不打断。 */
-    fun setButlerId(id: String) {
+    /** 切换技能路由模式：极速 / 智能 / 单核 / 双核 / 关闭。下一轮生效，当前这轮不打断。 */
+    fun setButlerMode(mode: String) {
         viewModelScope.launch {
-            runCatching { settingsStore.setButlerId(id) }
+            runCatching { settingsStore.setButlerMode(mode) }
             if (BuildConfig.DEBUG) {
-                com.simplechat.app.log.UsageLog.record("butler:set id=" + id)
+                com.simplechat.app.log.UsageLog.record("butler:set mode=" + mode)
             }
         }
     }
@@ -1206,7 +1209,7 @@ class ChatViewModel(
                         android.util.Log.d("MyChat/Sel", inputLine)
                         com.simplechat.app.log.UsageLog.record(inputLine)
                     }
-                    val prepared = hookRouter.prepare(stored.enabledModules, text, stored.butlerId)
+                    val prepared = hookRouter.prepare(stored.enabledModules, text, stored.butlerId, stored.butlerMode)
                     if (prepared.reason in com.simplechat.app.data.session.CircuitBreaker.ROUTE_REASONS) {
                         circuitBreaker?.record(conversationId, "route_error")
                     }

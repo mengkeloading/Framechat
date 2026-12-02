@@ -24,8 +24,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SwapHoriz
+import mychat.framework.butler.DualModelRouter
+import mychat.framework.butler.LocalVectorRouter
+import mychat.framework.butler.NoneRouter
+import mychat.framework.butler.RegexRouter
+import mychat.framework.butler.SingleModelRouter
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -115,8 +123,8 @@ internal fun InputBar(
     onOpenThinkingPanel: () -> Unit,
     settingsPanelOpen: Boolean,
     onOpenSettingsPanel: () -> Unit,
-    /** 当前管家：semantic / keyword / none。 */
-    butlerId: String = "semantic",
+    /** 当前技能路由模式：regex | local_vector | online_single | online_dual | none。 */
+    butlerMode: String = "local_vector",
     onPickButler: (String) -> Unit = {},
     /** 点 ⚛：由调用方弹出四项面板。 */
     onOpenAtomPanel: () -> Unit = {},
@@ -408,7 +416,7 @@ internal fun InputBar(
                         // 之前 ⚙ 是 padding 撑出来的椭圆，和 ⊕ / ↑ 的圆并排就很毛糙。
 
                         // ── 管家 ───────────────────────────────
-                        ButlerButton(butlerId = butlerId, onPick = onPickButler)
+                        ButlerButton(butlerMode = butlerMode, onPick = onPickButler)
 
                         // ── 对话设置 ─────────────────────────────
                         // 与右侧思考入口同一套样式：灰图标 + 描边；展开时换品牌色底
@@ -506,21 +514,23 @@ private const val ExpandAtVisualLines = 4
 private val RowButtonSize = 32.dp
 
 /**
- * 管家切换：语义 / 关键词 / 关闭。
+ * 技能路由切换：极速 / 智能 / 单核 / 双核 / 关闭。
  *
  * 图标跟着状态走，而不是固定一个 —— 用户看一眼就知道现在是哪种路由在起作用。
  */
 @Composable
-private fun ButlerButton(butlerId: String, onPick: (String) -> Unit) {
+private fun ButlerButton(butlerMode: String, onPick: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconCircleButton(
-            icon = when (butlerId) {
-                "semantic" -> ButlerIcons.Semantic
-                "keyword" -> ButlerIcons.Keyword
+            icon = when (butlerMode) {
+                RegexRouter.ID -> ButlerIcons.Regex
+                LocalVectorRouter.ID -> ButlerIcons.LocalVector
+                SingleModelRouter.ID -> ButlerIcons.Single
+                DualModelRouter.ID -> ButlerIcons.Dual
                 else -> ButlerIcons.Off
             },
-            contentDescription = "管家",
+            contentDescription = "技能路由",
             onClick = { expanded = true },
             size = ButlerButtonSize,
             iconSize = 20.dp,
@@ -528,14 +538,20 @@ private fun ButlerButton(butlerId: String, onPick: (String) -> Unit) {
             outlined = true,
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            ButlerOption("语义（推荐）", butlerId == "semantic") {
-                expanded = false; onPick("semantic")
+            ButlerOption("智能·本地向量（推荐）", butlerMode == LocalVectorRouter.ID) {
+                expanded = false; onPick(LocalVectorRouter.ID)
             }
-            ButlerOption("关键词", butlerId == "keyword") {
-                expanded = false; onPick("keyword")
+            ButlerOption("极速·离线正则", butlerMode == RegexRouter.ID) {
+                expanded = false; onPick(RegexRouter.ID)
             }
-            ButlerOption("关闭", butlerId == "none") {
-                expanded = false; onPick("none")
+            ButlerOption("单核·在线大模型兼职", butlerMode == SingleModelRouter.ID) {
+                expanded = false; onPick(SingleModelRouter.ID)
+            }
+            ButlerOption("双核·小模型专选", butlerMode == DualModelRouter.ID) {
+                expanded = false; onPick(DualModelRouter.ID)
+            }
+            ButlerOption("关闭", butlerMode == NoneRouter.ID) {
+                expanded = false; onPick(NoneRouter.ID)
             }
         }
     }
@@ -587,10 +603,12 @@ private fun AtomButton(active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 三个管家图标：语义=大脑、关键词=标签、关闭=禁止。 */
+/** 五个路由模式图标：智能=大脑、极速=闪电、单核=中心、双核=双向、关闭=禁止。 */
 private object ButlerIcons {
-    val Semantic: ImageVector = Icons.Outlined.Psychology
-    val Keyword: ImageVector = Icons.Outlined.Sell
+    val LocalVector: ImageVector = Icons.Outlined.Psychology
+    val Regex: ImageVector = Icons.Outlined.Speed
+    val Single: ImageVector = Icons.Outlined.Hub
+    val Dual: ImageVector = Icons.Outlined.SwapHoriz
     val Off: ImageVector = Icons.Outlined.Block
 }
 

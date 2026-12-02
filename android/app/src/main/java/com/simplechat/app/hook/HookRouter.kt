@@ -4,9 +4,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.util.Log
 import mychat.framework.butler.ButlerManager
+import mychat.framework.butler.ButlerRouterManager
 import mychat.framework.butler.Intent
 import mychat.framework.butler.PromptByIntent
 import mychat.framework.embedding.ModuleSelector
+import mychat.framework.hook.ModuleIntentFilter
 import mychat.framework.hook.ModuleSource
 import mychat.framework.hook.NeedResolver
 import mychat.framework.hook.PrefixRouter
@@ -14,12 +16,13 @@ import mychat.framework.hook.PrefixRouter
 /**
  * 把「这一轮该注入哪些技能、入模前要不要先归一化」算出来。
  *
- * 判断交给 [ButlerManager]（语义 / 关键词 / 无管家），这里只负责：
- * 取启用模块 → 问管家 → 套兜底规则 → 看模块有没有 needs。
+ * 选技能交给 [ButlerRouterManager]（四模式：极速/智能/单核/双核），
+ * 类型判定（classify）仍交给 [ButlerManager] —— 那是另一件事，不该跟着路由模式换。
  */
 class HookRouter(
     private val source: ModuleSource,
     private val butlers: ButlerManager,
+    private val routers: ButlerRouterManager,
 ) {
 
     private companion object {
@@ -49,7 +52,7 @@ class HookRouter(
         val bestScore: Float? = null,
     )
 
-    suspend fun prepare(enabled: Set<String>, query: String, butlerId: String?): Prepared {
+    suspend fun prepare(enabled: Set<String>, query: String, butlerId: String?, butlerMode: String? = null): Prepared {
         val modules = source.all().filter { it.id in enabled }
         /*
          * 先判类型：闲聊不该背上模块规范。
@@ -67,6 +70,9 @@ class HookRouter(
             )
         }
         val prefix = PrefixRouter.resolve(query, modules)?.module
+        // 先按声明的类型筛掉：类型不对的模块连候选都不算（原来在 ButlerManager 里做，
+        // 拆出路由器后Filter 挪到这里）
+        val eligible = ModuleIntentFilter.filter(modules, intent)
         // 前缀是用户显式命令，永远优先于类型判断
         if (intent == Intent.CHAT.id && prefix == null) {
             return Prepared(
@@ -80,7 +86,8 @@ class HookRouter(
             )
         }
         return withContext(Dispatchers.Default) {
-            val route = butlers.route(butlerId, query, modules, intent)
+            val metas = eligible.map { butlers.toMeta(it) }
+            val route = routers.route(butlerMode, query, metas)
             val selected = ModuleSelector.select(modules, route)
             Log.d(
                 TAG,

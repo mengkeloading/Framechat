@@ -1,6 +1,13 @@
 package mychat.framework
 
 import mychat.framework.butler.Butler
+import mychat.framework.butler.ButlerRouterManager
+import mychat.framework.butler.DualModelRouter
+import mychat.framework.butler.LocalVectorRouter
+import mychat.framework.butler.NoneRouter
+import mychat.framework.butler.OnlineSkillSelector
+import mychat.framework.butler.RegexRouter
+import mychat.framework.butler.SingleModelRouter
 import mychat.framework.butler.ButlerManager
 import mychat.framework.butler.Intent
 import mychat.framework.butler.KeywordButler
@@ -16,6 +23,7 @@ import mychat.framework.embedding.TextEmbedder
 import mychat.framework.hook.ModuleManifest
 import mychat.framework.hook.ModulePackage
 import kotlin.system.exitProcess
+import kotlinx.coroutines.runBlocking
 
 private var passed = 0
 private val failures = mutableListOf<String>()
@@ -63,6 +71,7 @@ fun main() {
     keywordTests()
     noButlerTests()
     managerTests()
+    routerTests()
 
     println()
     println("PASS $passed / ${passed + failures.size}")
@@ -284,4 +293,81 @@ private class BoomButler : Butler {
     override fun normalize(text: String): String? = null
     override fun judge(output: String, spec: String) = null
     override fun similarity(a: String, b: String): Float = 0f
+}
+
+// ---------- 技能路由：四模式 + 管理器 ----------
+
+private fun routerTests() = kotlinx.coroutines.runBlocking {
+    val metas = listOf(
+        ModuleMeta(
+            "skill_novel", "小说写作",
+            "小说写作。用户说\"帮我写个故事\"时使用。",
+            prefix = "小说",
+        ),
+        ModuleMeta("local_calc", "本地计算", "本地计算。用户说\"算一下\"时使用。"),
+    )
+
+    // 极速：关键词命中 / 未命中 / 空查询
+    val regex = RegexRouter()
+    eq("router: regex 命中", listOf("skill_novel"), regex.route("帮我写个故事", metas).modules)
+    eq("router: regex 未命中", emptyList<String>(), regex.route("今天天气不错", metas).modules)
+    eq("router: regex 空查询", "empty", regex.route("  ", metas).reason)
+    eq("router: regex 空模块", "empty", regex.route("x", emptyList()).reason)
+
+    // 智能：向量平移等价性（与 ModuleRouter 一致）
+    val embedder = MapEmbedder(
+        mapOf(
+            "帮我写个故事" to floatArrayOf(1f, 0f),
+            "小说写作" to floatArrayOf(1f, 0f),
+            "算一下" to floatArrayOf(0f, 1f),
+            "本地计算" to floatArrayOf(0f, 1f),
+        )
+    )
+    val smart = LocalVectorRouter(embedder)
+    eq("router: smart 命中小说", listOf("skill_novel"), smart.route("帮我写个故事", metas).modules)
+    eq("router: smart 命中计算", listOf("local_calc"), smart.route("算一下", metas).modules)
+    eq("router: smart 未知查询 no_vector", "no_vector", smart.route("x", metas).reason)
+    eq("router: smart 空模块", "empty", smart.route("x", emptyList()).reason)
+
+    // 单核 / 双核：selector 正常 → 透传；失败 → fail-open
+    val good = object : OnlineSkillSelector {
+        override suspend fun select(query: String, modules: List<ModuleMeta>): RouteResult? =
+            RouteResult(listOf("skill_novel"), "hit")
+    }
+    val single = SingleModelRouter(good)
+    val dual = DualModelRouter(good)
+    eq("router: single 透传", listOf("skill_novel"), single.route("帮我写个故事", metas).modules)
+    eq("router: dual 透传", listOf("skill_novel"), dual.route("帮我写个故事", metas).modules)
+    eq("router: single 空模块", "empty", single.route("x", emptyList()).reason)
+
+    val dead = object : OnlineSkillSelector {
+        override suspend fun select(query: String, modules: List<ModuleMeta>): RouteResult? = null
+    }
+    eq("router: single 失败 fail-open", emptyList<String>(), SingleModelRouter(dead).route("x", metas).modules)
+    eq("router: single 失败 reason", "online_failed", SingleModelRouter(dead).route("x", metas).reason)
+    eq("router: dual 失败 fail-open", emptyList<String>(), DualModelRouter(dead).route("x", metas).modules)
+
+    // 不路由
+    eq("router: none 不路由", "no_butler", NoneRouter().route("x", metas).reason)
+
+    // 管理器：旧值映射 + 实例化
+    val manager = ButlerRouterManager(
+        mapOf(
+            RegexRouter.ID to { RegexRouter() },
+            LocalVectorRouter.ID to { LocalVectorRouter(embedder) },
+            SingleModelRouter.ID to { SingleModelRouter(good) },
+            DualModelRouter.ID to { DualModelRouter(good) },
+            NoneRouter.ID to { NoneRouter() },
+        )
+    )
+    eq("router: 旧 semantic 映射", LocalVectorRouter.ID, manager.normalizeMode("semantic"))
+    eq("router: 旧 keyword 映射", RegexRouter.ID, manager.normalizeMode("keyword"))
+    eq("router: 旧 none 映射", NoneRouter.ID, manager.normalizeMode("none"))
+    eq("router: 未知值原样", "ghost", manager.normalizeMode("ghost"))
+    eq("router: null 回落默认", LocalVectorRouter.ID, manager.normalizeMode(null))
+    eq("router: 智能实例化命中", listOf("skill_novel"), manager.route("local_vector", "帮我写个故事", metas).modules)
+    eq("router: 极速实例化命中", listOf("skill_novel"), manager.route("regex", "帮我写个故事", metas).modules)
+    eq("router: 旧值经管理器生效", listOf("skill_novel"), manager.route("semantic", "帮我写个故事", metas).modules)
+    eq("router: none 实例化不路由", "no_butler", manager.route("none", "帮我写个故事", metas).reason)
+    eq("router: 缓存命中同实例", manager.current("regex"), manager.current("regex"))
 }

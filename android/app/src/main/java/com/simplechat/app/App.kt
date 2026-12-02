@@ -10,13 +10,20 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.bridge.AssetModuleTree
 import com.simplechat.app.hook.HookRouter
+import com.simplechat.app.hook.OnlineRouterSelector
 import com.simplechat.app.bridge.OnnxTextEmbedder
 import mychat.framework.sandbox.NoopExecutor
 import mychat.framework.sandbox.PythonExecutor
 import mychat.framework.butler.ButlerManager
 import mychat.framework.butler.KeywordButler
+import mychat.framework.butler.ButlerRouterManager
+import mychat.framework.butler.DualModelRouter
+import mychat.framework.butler.LocalVectorRouter
 import mychat.framework.butler.NoButler
+import mychat.framework.butler.NoneRouter
+import mychat.framework.butler.RegexRouter
 import mychat.framework.butler.SemanticButler
+import mychat.framework.butler.SingleModelRouter
 import mychat.framework.hook.HookRunner
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.sandbox.RhinoJsExecutor
@@ -304,7 +311,24 @@ class AppContainer(private val app: Application) {
         )
     }
 
-    val hookRouter by lazy { HookRouter(moduleRegistry.registry, butlerManager) }
+    /** 技能路由工厂：四模式（极速/智能/单核/双核）+ 不路由，旧 butlerId 自动映射。 */
+    val butlerRouterManager by lazy {
+        ButlerRouterManager(
+            mapOf(
+                RegexRouter.ID to { RegexRouter() },
+                LocalVectorRouter.ID to { LocalVectorRouter(embedder) },
+                SingleModelRouter.ID to {
+                    SingleModelRouter(OnlineRouterSelector(chatApi, settingsStore) { settingsStore.flow.first().modelId })
+                },
+                DualModelRouter.ID to {
+                    DualModelRouter(OnlineRouterSelector(chatApi, settingsStore) { settingsStore.flow.first().modelId })
+                },
+                NoneRouter.ID to { NoneRouter() },
+            )
+        )
+    }
+
+    val hookRouter by lazy { HookRouter(moduleRegistry.registry, butlerManager, butlerRouterManager) }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
 

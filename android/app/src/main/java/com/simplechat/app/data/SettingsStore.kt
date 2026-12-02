@@ -158,6 +158,8 @@ data class StoredSettings(
     val enabledModules: Set<String> = emptySet(),
     /** 管家：semantic | keyword | none。 */
     val butlerId: String = "semantic",
+    /** 技能路由模式：regex | local_vector | online_single | online_dual | none。 */
+    val butlerMode: String = "local_vector",
     val showImageSkipNotice: Boolean = true,
     val showRetrySkipNotice: Boolean = true,
     /** 标签记忆：关掉后既不检索也不打标，行为等同旧版本。 */
@@ -353,6 +355,7 @@ class SettingsStore(
             autoReadAloud = prefs[Keys.AUTO_READ_ALOUD] ?: false,
             enabledModules = prefs[Keys.MODULES_ENABLED] ?: emptySet(),
             butlerId = prefs[Keys.BUTLER_ID] ?: "semantic",
+            butlerMode = prefs[Keys.BUTLER_MODE] ?: "local_vector",
             showRetrySkipNotice = prefs[Keys.RETRY_SKIP_NOTICE] ?: true,
             memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
             showImageSkipNotice = prefs[Keys.IMAGE_SKIP_NOTICE] ?: true,
@@ -550,6 +553,11 @@ class SettingsStore(
     /** 管家选择：semantic / keyword / none。 */
     suspend fun setButlerId(id: String) {
         preferences.edit { it[Keys.BUTLER_ID] = id }
+    }
+
+    /** 技能路由模式：regex | local_vector | online_single | online_dual | none。 */
+    suspend fun setButlerMode(mode: String) {
+        preferences.edit { it[Keys.BUTLER_MODE] = mode }
     }
 
     /**
@@ -1094,6 +1102,7 @@ class SettingsStore(
         val READ_ALOUD_ENABLED = booleanPreferencesKey("read_aloud_enabled")
         val MODULES_ENABLED = stringSetPreferencesKey("modules_enabled")
         val BUTLER_ID = stringPreferencesKey("butler_id")
+        val BUTLER_MODE = stringPreferencesKey("butler_mode")
         val SEARCH_INACTIVE_BRANCHES = booleanPreferencesKey("search_inactive_branches")
         val AUTO_READ_ALOUD = booleanPreferencesKey("auto_read_aloud")
         val PROVIDER = stringPreferencesKey("provider_id")
