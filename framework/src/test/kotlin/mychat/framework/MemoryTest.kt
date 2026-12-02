@@ -1,6 +1,7 @@
 package mychat.framework
 
 import mychat.framework.memory.LayeredRecall
+import mychat.framework.memory.ActivePool
 import mychat.framework.memory.Recall
 import mychat.framework.memory.RecentItem
 import mychat.framework.memory.RecentMemory
@@ -153,6 +154,23 @@ private fun taggingTests() {
     eq("extract: 使用句式主语", "数据库", TagNameSanitizer.extract("使用数据库"))
     eq("extract: 复杂句无实体 → null", null, TagNameSanitizer.extract("嗯……这个那个怎么说呢"))
     eq("tag: 复杂无实体句平稳回退 no_info", "no_info", (noInfo("嗯……这个那个怎么说呢啊") as? TagDecision.Skip)?.reason)
+
+    // 11. 活跃候选池：只比对前 50 个热标签，冷门标签不参与
+    val now = 1_700_000_000_000L
+    val day = 86_400_000L
+    fun poolTag(id: String, strength: Float, lastSeenAt: Long) = TagRecord(
+        id, id, null, floatArrayOf(0.1f, 0.5f), strength = strength, lastSeenAt = lastSeenAt,
+    )
+    val poolTags = (0 until 60).map {
+        poolTag("t$it", if (it < 10) 3f else 0.1f, now - if (it < 10) 1L else 400 * day)
+    }
+    val pool = ActivePool.of(poolTags, now)
+    check("pool: 容量上限 50", pool.size == 50, pool.size.toString())
+    check("pool: 热标签在池内", pool.any { it.id == "t0" }, pool.joinToString { it.id })
+    check("pool: 冷标签不在池内", pool.none { it.id == "t59" }, pool.joinToString { it.id })
+    // 池内找不到才新建
+    val newFromPool = Tagger.plan("帮我写个函数", "", origin, null, null, pool).main
+    check("pool: 池内无相似 → 新建", newFromPool is TagDecision.Create, newFromPool.toString())
 }
 
 // ---------- mentions 与质心 ----------

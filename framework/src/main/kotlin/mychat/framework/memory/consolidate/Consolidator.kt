@@ -2,7 +2,6 @@ package mychat.framework.memory.consolidate
 
 import mychat.framework.memory.compress.CompressResult
 import mychat.framework.memory.compress.Compressor
-import mychat.framework.memory.compress.Decay
 import mychat.framework.memory.compress.LevelPolicy
 
 /**
@@ -19,7 +18,7 @@ interface Consolidator {
     suspend fun runNow(): ConsolidateReport
 
     /**
-     * 忽略 12 小时窗口、巩固窗口与压缩间隔，把到期的一次压完。
+     * 忽略 12 小时窗口与数据锚点，把到期的一次压完。
      *
      * [onProgress] 在每次压缩前调一次：(已完成, 总数)。
      */
@@ -36,9 +35,9 @@ data class ConsolidateReport(
     val durationMs: Long,
     /** true = 触到单次上限，还有没处理的标签 */
     val capped: Boolean = false,
-    /** 48 小时巩固窗口内 / 间隔未到 */
+    /** 时间到了但数据太少（双锚点未齐），保持全量不压 */
     val notDueWindow: Int = 0,
-    /** 强度还高（或已在目标层），不需要压 */
+    /** 已在目标层或更细（全量区新建标签等），不需要压 */
     val notDueStrength: Int = 0,
     /** 标签下没有可用的对话原文 */
     val noSource: Int = 0,
@@ -56,10 +55,13 @@ data class CompressibleTag(
     val readCount: Int,
     val lastDecayAt: Long,
     val currentLevel: Int,
+    val lastSeenAt: Long,
     val createdAt: Long,
     val lastCompressedAt: Long,
     /** 标签下有几条原文消息；0 = 压不出东西，-1 = 调用方没提供 */
     val messageCount: Int = -1,
+    /** 标签下消息总字数；数据锚点用 */
+    val totalChars: Int = 0,
 )
 
 /** 取可压缩的标签。App 侧用 Room 实现。 */
@@ -125,27 +127,22 @@ class DefaultConsolidator(
         var compressSkipped = 0
         for (tag in tags) {
             scanned++
-            val strength = Decay.strengthAt(
-                strength = tag.strength,
-                lastDecayAt = if (tag.lastDecayAt > 0) tag.lastDecayAt else start,
-                now = start,
-                readCount = tag.readCount,
-            )
             val due = LevelPolicy.dueResult(
-                strength = strength,
                 currentLevel = tag.currentLevel,
+                lastSeenAt = tag.lastSeenAt,
                 createdAt = tag.createdAt,
-                lastCompressedAt = tag.lastCompressedAt,
                 now = start,
+                dataRich = tag.totalChars > LevelPolicy.DATA_MIN_CHARS ||
+                    tag.messageCount > LevelPolicy.DATA_MIN_MESSAGES,
                 force = force,
-                ignoreInterval = force,
             )
             val goal = due.level
             if (goal == null) {
                 skipped++
                 when (due.due) {
-                    LevelPolicy.Due.CONSOLIDATING, LevelPolicy.Due.INTERVAL -> notDueWindow++
-                    else -> notDueStrength++
+                    LevelPolicy.Due.AT_LEVEL -> notDueStrength++
+                    LevelPolicy.Due.DATA_POOR -> notDueWindow++
+                    LevelPolicy.Due.DUE -> Unit
                 }
                 continue
             }

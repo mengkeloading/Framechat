@@ -127,7 +127,7 @@ interface TagDao {
      * 否则"没原文的标签"在结果里根本不存在，就分不清它和"还没该压的"。
      */
     @Query(
-        "SELECT t.id AS tagId, COUNT(m.id) AS count FROM tags t " +
+        "SELECT t.id AS tagId, COUNT(m.id) AS count, COALESCE(SUM(LENGTH(m.content)), 0) AS chars FROM tags t " +
             "LEFT JOIN messages m ON m.tagId = t.id AND m.isDeletedNode = 0 " +
             "GROUP BY t.id"
     )
@@ -168,6 +168,7 @@ data class TagNameStrength(
 data class TagMessageCount(
     val tagId: String,
     val count: Int,
+    val chars: Int,
 )
 
 /**

@@ -895,83 +895,65 @@ private fun compressTests() {
     val used = Decay.strengthAt(1.0f, t0, t0 + 30 * day, 10)
     check("decay: 常用的掉得慢", used > weak, "used=$used weak=$weak")
 
-    // 5. 巩固窗口：新建 1 小时不压
+    // 5. 洋葱分层：新建标签在全量区（0..7 天），不压
     eq(
-        "level: 48 小时内不压",
+        "level: 全量区新建不压",
         null,
-        LevelPolicy.goalLevel(0.1f, 0, createdAt = t0, lastCompressedAt = t0, now = t0 + 3_600_000L)
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0, createdAt = t0, now = t0 + 3_600_000L)
     )
 
-    // 6. 强度 0.15、已到 L3、60 天未压 → L4
+    // 6. 双锚点：只到时间、数据不够 → 保持全量不压
     eq(
-        "level: 极弱 60 天压到 L4",
-        4,
-        LevelPolicy.goalLevel(0.15f, 3, t0 - 100 * day, t0, t0 + 60 * day)
+        "level: 只到时间数据不够不压",
+        null,
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0, createdAt = t0, now = t0 + 30 * day)
     )
 
-    // 7. 强度 1.0、已到 L1、8 天未压 → L2
+    // 7. 双锚点：数据够、时间没到 → 不压
     eq(
-        "level: 中等 8 天压到 L2",
-        2,
-        LevelPolicy.goalLevel(1.0f, 1, t0 - 100 * day, t0, t0 + 8 * day)
+        "level: 数据够时间没到不压",
+        null,
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0, createdAt = t0, now = t0 + 5 * day, dataRich = true)
     )
 
     // 8b. 归档阈值 0.08
     eq("archive: 0.09 不归档", "name_only", mychat.framework.memory.TagStrength.depthOf(0.09f))
     eq("archive: 0.07 归档", "archived", mychat.framework.memory.TagStrength.depthOf(0.07f))
 
-    // 7b. 逐层：L0 只压到 L1，不会一步跳 L2
+    // 7b. 双锚点齐：闲置 8 天 → 压到 L1（一次只剥一层）
     eq(
-        "level: L0 先压 L1",
+        "level: 双锚点齐 8 天压到 L1",
         1,
-        LevelPolicy.goalLevel(1.0f, 0, t0, lastCompressedAt = t0, now = t0 + day, force = true)
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0, createdAt = t0, now = t0 + 8 * day, dataRich = true)
     )
     eq(
-        "level: L1 八天后压 L2",
+        "level: L1 八天后再剥一层",
         2,
-        LevelPolicy.goalLevel(1.0f, 1, t0, lastCompressedAt = t0, now = t0 + 8 * day, force = true)
+        LevelPolicy.goalLevel(currentLevel = 1, lastSeenAt = t0, createdAt = t0, now = t0 + 16 * day, dataRich = true)
     )
     eq(
-        "level: 已到目标层不压",
+        "level: 已在目标层不压",
         null,
-        LevelPolicy.goalLevel(1.0f, 2, t0, lastCompressedAt = t0, now = t0 + 99 * day, force = true)
-    )
-    eq(
-        "level: 极弱也从 L1 开始",
-        1,
-        LevelPolicy.goalLevel(0.3f, 0, t0, lastCompressedAt = t0, now = t0 + day, force = true)
-    )
-    eq(
-        "level: L1 不满七天不压",
-        null,
-        LevelPolicy.goalLevel(1.0f, 1, t0, lastCompressedAt = t0, now = t0 + 5 * day, force = true)
+        LevelPolicy.goalLevel(currentLevel = 4, lastSeenAt = t0, createdAt = t0, now = t0 + 30 * day, dataRich = true)
     )
 
-    // 8a-1. force：新建 1 小时也能压（跳过巩固窗口）
+    // 8a-1. force：无视数据锚点
     eq(
-        "level: force 跳过巩固窗口",
-        2,
-        LevelPolicy.goalLevel(
-            1.0f, 1, createdAt = t0, lastCompressedAt = t0 - 8 * day, now = t0 + 3_600_000L,
-            force = true,
-        )
+        "level: force 无视数据锚点",
+        1,
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0, createdAt = t0, now = t0 + 8 * day, force = true)
     )
-    // 8a-2. ignoreInterval：刚压过的也能重压
+    // 8a-2. lastSeenAt 缺失回退 createdAt
     eq(
-        "level: ignoreInterval 忽略间隔",
-        2,
-        LevelPolicy.goalLevel(
-            1.0f, 1, createdAt = t0 - 100 * day, lastCompressedAt = t0, now = t0,
-            force = true, ignoreInterval = true,
-        )
+        "level: lastSeenAt 缺失回退 createdAt",
+        1,
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = 0, createdAt = t0 - 30 * day, now = t0, dataRich = true)
     )
-    // 8a-3. 不加 force 时，新建 1 小时仍然不压
+    // 8a-3. 闲置半年仍从最后一次归入算起：目标层 L4，一次剥到 L1
     eq(
-        "level: 默认仍有巩固窗口",
-        null,
-        LevelPolicy.goalLevel(
-            1.0f, 1, createdAt = t0, lastCompressedAt = t0 - 8 * day, now = t0 + 3_600_000L
-        )
+        "level: 闲置半年目标 L4",
+        1,
+        LevelPolicy.goalLevel(currentLevel = 0, lastSeenAt = t0 - 180 * day, createdAt = t0 - 400 * day, now = t0, dataRich = true)
     )
 
     // 8. displayLevel 的边界
@@ -1073,13 +1055,14 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
     val day = 86_400_000L
     val now = 1_700_000_000_000L
 
-    // 一个"该压"的标签（已到 L1、超过 7 天没压）和两个"不该压"的（刚建 / 刚压过）
+    // 一个"该压"的标签（闲置 100 天、数据足够）和两个"不该压"的（刚建 / 数据不够）
     val compressible = CompressibleTag(
         id = "t1", strength = 1.0f, readCount = 0, lastDecayAt = now,
-        currentLevel = 1, createdAt = now - 100 * day, lastCompressedAt = now - 8 * day,
+        currentLevel = 1, lastSeenAt = now - 100 * day, createdAt = now - 100 * day,
+        lastCompressedAt = now - 8 * day, messageCount = 20, totalChars = 3000,
     )
-    val fresh = compressible.copy(id = "t2", createdAt = now - hour, lastCompressedAt = 0)
-    val justDone = compressible.copy(id = "t3", lastCompressedAt = now - hour)
+    val fresh = compressible.copy(id = "t2", createdAt = now - hour, lastSeenAt = now - hour, lastCompressedAt = 0)
+    val dataPoor = compressible.copy(id = "t3", messageCount = 3, totalChars = 100)
 
     val logs = mutableListOf<String>()
     var settings = FakeSettings(now - hour)
@@ -1108,7 +1091,7 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
     settings = FakeSettings(0)
     logs.clear()
     compressor = FakeCompressor()
-    val report = consolidator(listOf(compressible, fresh, justDone)).runNow()
+    val report = consolidator(listOf(compressible, fresh, dataPoor)).runNow()
     eq("consolidate: 扫描 3 个", 3, report.scanned)
     eq("consolidate: 只压 1 个", 1, report.compressed)
     eq("consolidate: 跳过 2 个", 2, report.skipped)
@@ -1151,7 +1134,7 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
     eq("consolidate: 未触顶", false, uncapped.capped)
 
     // 10b. 没有原文：noSource+1，不算失败
-    val noMsg = compressible.copy(id = "empty", messageCount = 0)
+    val noMsg = compressible.copy(id = "empty", messageCount = 0, totalChars = 3000)
     val emptyReport = DefaultConsolidator(
         source = FakeTags(listOf(noMsg)),
         compressor = FakeCompressor(),
@@ -1173,8 +1156,8 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
     eq("consolidate: 失败计 failed", 1, failing.failed)
     eq("consolidate: 失败不算 noSource", 0, failing.noSource)
 
-    // 10d. 强度还高 → 不需要压（noNeed），不算窗口
-    val strong = compressible.copy(id = "strong", strength = 2.0f, messageCount = 5)
+    // 10d. 数据不够 → 保持全量（noNeed），不算窗口
+    val strong = compressible.copy(id = "strong", strength = 2.0f, messageCount = 5, totalChars = 100)
     val strongReport = DefaultConsolidator(
         source = FakeTags(listOf(strong)),
         compressor = FakeCompressor(),
@@ -1182,12 +1165,12 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
         clock = { now },
         log = { logs += it },
     ).runNow()
-    eq("consolidate: 强度高计 noNeed", 1, strongReport.notDueStrength)
-    eq("consolidate: 强度高不算窗口", 0, strongReport.notDueWindow)
+    eq("consolidate: 数据不够计 noNeed", 1, strongReport.notDueWindow)
+    eq("consolidate: 数据不够不算 strength", 0, strongReport.notDueStrength)
 
-    // 10e. 刚建的标签 → 巩固窗口，不算 noNeed
+    // 10e. 刚建的标签 → 全量区，不算 noNeed
     val newborn = compressible.copy(
-        id = "newborn", strength = 1.0f, createdAt = now - 60_000L, messageCount = 5,
+        id = "newborn", strength = 1.0f, createdAt = now - 60_000L, lastSeenAt = now - 60_000L, messageCount = 5,
     )
     val freshReport = DefaultConsolidator(
         source = FakeTags(listOf(newborn)),
@@ -1196,8 +1179,8 @@ private fun consolidateTests() = kotlinx.coroutines.runBlocking {
         clock = { now },
         log = { logs += it },
     ).runNow()
-    eq("consolidate: 窗口内计 window", 1, freshReport.notDueWindow)
-    eq("consolidate: 窗口内不算 noNeed", 0, freshReport.notDueStrength)
+    eq("consolidate: 全量区计 noNeed", 1, freshReport.notDueStrength)
+    eq("consolidate: 全量区不算窗口", 0, freshReport.notDueWindow)
 
     // 10f. already_short 这类 Skipped 不算失败
     val skipper = DefaultConsolidator(
@@ -1605,6 +1588,36 @@ private fun profileTests() {
         check("time: 含原文", block.contains("聊过甲") && block.contains("聊过乙"), block)
         check("time: 最近的在前", block.indexOf("聊过甲") < block.indexOf("聊过乙"), block)
         eq("time: 无原文时不给块", null, mychat.framework.memory.TimeWords.build(emptyList(), tnow))
+
+        // 时段型时间词：强制穿透检索
+        check("time: 上个月命中", mychat.framework.memory.TimeWords.matches("我上个月在做什么"))
+        check("time: 半年前命中", mychat.framework.memory.TimeWords.matches("半年前我们聊过什么"))
+        val period = mychat.framework.memory.TimeWords.periodOf("上个月", tnow)
+        check("time: 上个月给区间", period != null && period[0] < period[1], period?.contentToString())
+        eq("time: 非时段词返回 null", null, mychat.framework.memory.TimeWords.periodOf("帮我写个函数", tnow))
+        val dayMs = 86_400_000L
+        val monthTags = listOf(
+            mychat.framework.memory.TagRecord(
+                id = "c", name = "丙", vector = floatArrayOf(1f, 0f),
+                strength = 1f, lastDecayAt = tnow, lastSeenAt = tnow - 30 * dayMs,
+                recent = listOf(mychat.framework.memory.RecentItem("m3", "聊过丙", tnow - 30 * dayMs)),
+            ),
+            mychat.framework.memory.TagRecord(
+                id = "d", name = "丁", vector = floatArrayOf(0f, 1f),
+                strength = 1f, lastDecayAt = tnow, lastSeenAt = tnow - 40 * dayMs,
+                recent = listOf(mychat.framework.memory.RecentItem("m4", "聊过丁", tnow - 40 * dayMs)),
+            ),
+        )
+        val monthBlock = mychat.framework.memory.TimeWords.buildInPeriod(
+            monthTags, tnow - 35 * dayMs, tnow - 25 * dayMs, tnow,
+        )!!
+        check("time: 时段块只含区间内标签", monthBlock.contains("丙") && !monthBlock.contains("丁"), monthBlock)
+        eq("time: 时段外无块", null, mychat.framework.memory.TimeWords.buildInPeriod(monthTags, tnow - 5 * dayMs, tnow, tnow))
+        val withSummary = mychat.framework.memory.TimeWords.buildInPeriod(
+            listOf(monthTags[0]), tnow - 35 * dayMs, tnow - 25 * dayMs, tnow,
+            summaryOf = { "丙的摘要" },
+        )!!
+        check("time: 时段块摘要优先", withSummary.contains("丙的摘要"), withSummary)
     }
 
     // ---- 路由下限 0.45 ----

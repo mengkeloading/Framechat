@@ -52,6 +52,7 @@ import com.simplechat.app.R
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.ui.common.BubbleShapeOut
 import com.simplechat.app.ui.markdown.MarkdownWithMath
+import mychat.framework.entity.Notice
 
 /** 骨架期所有按钮都是假动作：点了给一句 Toast，不动真实状态。 */
 private fun toast(context: Context, text: String) {
@@ -227,6 +228,26 @@ private fun AssistantBubble(message: UiMessage) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        (message.notice as? Notice.OutputFallback)?.let {
+            Text(
+                text = stringResource(R.string.notice_output_fallback),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (message.originalContent != null && message.originalContent != message.content) {
+            var originalExpanded by remember(message.id) { mutableStateOf(false) }
+            Text(
+                text = if (originalExpanded) message.originalContent!! else stringResource(R.string.view_original_answer),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { originalExpanded = !originalExpanded }
+                    .padding(top = 4.dp),
+            )
+        }
         BubbleActionBar(
             actions = listOf(
                 Icons.Default.ContentCopy to "已复制",
@@ -238,7 +259,7 @@ private fun AssistantBubble(message: UiMessage) {
     }
 }
 
-/** 展开区里的工具卡片：搜索 / 浏览网页 / 调用工具等调用记录。 */
+/** 展开区里的工具卡片：搜索 / 浏览网页 / 调用工具等调用记录。死内容先折叠成占位行，点击展开。 */
 @Composable
 private fun ToolCard(block: ReplyBlock) {
     val (title, body) = when (block) {
@@ -253,6 +274,25 @@ private fun ToolCard(block: ReplyBlock) {
         is ReplyBlock.Text -> null to null
     }
     if (title == null) return
+    val isTrash = when (block) {
+        is ReplyBlock.SearchResult -> block.isTrash
+        is ReplyBlock.FetchResult -> block.isTrash
+        else -> false
+    }
+    if (isTrash) {
+        var expanded by remember(block) { mutableStateOf(false) }
+        Text(
+            text = if (expanded) "$title${if (!body.isNullOrBlank()) "：$body" else ""}" else stringResource(R.string.dead_content_collapsed),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(top = 6.dp),
+        )
+        Spacer(Modifier.size(6.dp))
+        return
+    }
     Card(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

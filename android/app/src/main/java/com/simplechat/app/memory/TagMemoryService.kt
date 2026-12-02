@@ -5,6 +5,7 @@ import com.simplechat.app.db.TagDao
 import com.simplechat.app.db.TagEntity
 import mychat.framework.embedding.TextEmbedder
 import mychat.framework.memory.LayeredRecall
+import mychat.framework.memory.ActivePool
 import mychat.framework.memory.MemoryStore
 import mychat.framework.memory.MemoryTurn
 import mychat.framework.memory.Recall
@@ -84,6 +85,27 @@ class TagMemoryService(
                 return null
             }
             val now = System.currentTimeMillis()
+            /*
+             * 时间词优先：「刚才在做什么」没有话题词，向量召回必然落空。
+             * 它问的是「最近发生了什么」，直接给最近两条；它也不受窗口去重限制
+             * —— 用户问的「刚才」恰恰最可能就在窗口里，去重会把答案滤掉。
+             */
+            if (mychat.framework.memory.TimeWords.matches(text)) {
+                val period = mychat.framework.memory.TimeWords.periodOf(text, now)
+                val block = if (period != null) {
+                    mychat.framework.memory.TimeWords.buildInPeriod(
+                        snapshot, period[0], period[1], now,
+                        summaryOf = { id -> snapshot.firstOrNull { it.id == id }?.summary },
+                    )
+                } else {
+                    mychat.framework.memory.TimeWords.build(snapshot, now)
+                }
+                if (block != null) {
+                    log("recall:time len=" + block.length)
+                    return "【回忆】（背景资料，不是当前任务）\n" + block +
+                        "\n（如果和当前问题无关，直接忽略）"
+                }
+            }
             // 窗口去重：这些轮的内容已在请求历史里，对应标签不参与召回
             val windowTagIds = if (windowMessageIds.isEmpty()) {
                 emptySet()
@@ -91,26 +113,16 @@ class TagMemoryService(
                 runCatching { tags.tagIdsOf(windowMessageIds.toList()).orEmpty().toSet() }
                     .getOrDefault(emptySet())
             }
-            val recallable = if (windowTagIds.isEmpty()) snapshot
+            val base = if (windowTagIds.isEmpty()) snapshot
                 else snapshot.filterNot { it.id in windowTagIds }
-            if (recallable.isEmpty()) {
+            if (base.isEmpty()) {
                 log("recall:miss reason=window_dedup")
                 return null
             }
-            // 三层：精确 → 模糊 → 提及。精确不看强度，所以归档的标签也可能在这里命中
-            /*
-             * 时间词优先：「刚才在做什么」没有话题词，向量召回必然落空。
-             * 它问的是「最近发生了什么」，直接给最近两条，不看是否命中。
-             */
-            if (mychat.framework.memory.TimeWords.matches(text)) {
-                val block = mychat.framework.memory.TimeWords.build(recallable, now)
-                if (block != null) {
-                    log("recall:time len=" + block.length)
-                    return "【回忆】（背景资料，不是当前任务）\n" + block +
-                        "\n（如果和当前问题无关，直接忽略）"
-                }
-            }
-
+            // 直呼标签名：用户说出名字就是明确点名，被窗口去重滤掉的也放回来
+            val named = LayeredRecall.exactMatch(text, snapshot)
+            val recallable = if (named == null || base.any { it.id == named.id }) base
+                else base + named
             val result = LayeredRecall.recall(
                 text = text,
                 query = query,
@@ -228,10 +240,11 @@ class TagMemoryService(
         override suspend fun tag(messageId: String, userMessageId: String?, outputText: String?): List<String> {
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
-                val plan = Tagger.plan(
-                    text, outputText.orEmpty(), query, subVec, lastInputVector, snapshot, extractor,
-                )
                 val now = System.currentTimeMillis()
+                val plan = Tagger.plan(
+                    text, outputText.orEmpty(), query, subVec, lastInputVector,
+                    ActivePool.of(snapshot, now), extractor,
+                )
                 val tagIds = mutableListOf<String>()
                 var decayCount = 0
                 when (plan.main) {

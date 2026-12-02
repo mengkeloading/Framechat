@@ -36,29 +36,38 @@ fun main() {
     exitProcess(1)
 }
 
-/** 归档标签精确召回：只给名字，不给摘要与原文。 */
+/** 归档标签精确召回：人类特权，无视洋葱分层强制给详情。 */
 private fun archivedExactTests() {
-    // 归档线以下（< 0.08）的标签：精确命中也只输出名字
+    // 归档线以下（< 0.08）的标签：精确命中也强制给摘要与原文（人类特权）
     val archived = tag("archived-1", 1f, strength = 0.05f)
     val result = LayeredRecall.recall(
         text = "聊聊 archived-1 的历史",
         query = vec(1f),
         tags = listOf(archived),
-        summaryOf = { "这段摘要不该出现" },
-        recentOf = { listOf(MemoryItem("user", "这条原文不该出现")) },
+        summaryOf = { "这段摘要该出现" },
+        recentOf = { listOf(MemoryItem("user", "这条原文该出现")) },
     )
     check("archived exact still hits", result.reason == LayeredRecall.EXACT)
     val hit = result.first!!
-    check("archived hit depth", hit.depth == "archived", "depth=${hit.depth}")
-    check("archived hit text is name only", hit.text == "archived-1", "text=${hit.text}")
-    check("archived hit summary null", hit.summary == null, "summary=${hit.summary}")
-    check("archived hit fallback empty", hit.fallbackText.isEmpty(), "fallback=${hit.fallbackText}")
+    check("archived hit depth exact", hit.depth == "exact", "depth=${hit.depth}")
+    check("archived hit has summary", hit.summary == "这段摘要该出现", "summary=${hit.summary}")
+    check("archived hit has text", hit.text.contains("这段摘要该出现"), "text=${hit.text}")
 
     val block = Recall.formatBlock(hit)
     check("archived block has name", block.contains("「archived-1」"), block)
-    check("archived block marked archived", block.contains("（已归档）"), block)
-    check("archived block has no summary", !block.contains("这段摘要不该出现"), block)
-    check("archived block has no recent text", !block.contains("这条原文不该出现"), block)
+    check("archived block has summary", block.contains("这段摘要该出现"), block)
+
+    // 无摘要无原话时给「暂无细节」
+    val bare = tag("bare-1", 1f, strength = 0.05f)
+    val bareResult = LayeredRecall.recall(
+        text = "聊聊 bare-1 的历史",
+        query = vec(1f),
+        tags = listOf(bare),
+        summaryOf = { null },
+        recentOf = { emptyList() },
+    )
+    check("bare exact depth exact", bareResult.first!!.depth == "exact")
+    check("bare exact text not blank", bareResult.first!!.text.isNotBlank(), "text=${bareResult.first!!.text}")
 
     // 未归档的精确命中照旧给详情（回归保护）
     val live = tag("live-1", 1f)

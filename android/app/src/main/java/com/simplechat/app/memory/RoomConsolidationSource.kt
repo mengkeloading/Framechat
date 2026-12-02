@@ -10,7 +10,7 @@ import mychat.framework.memory.consolidate.ConsolidationSource
 class RoomConsolidationSource(private val tags: TagDao) : ConsolidationSource {
 
     override suspend fun compressible(): List<CompressibleTag> {
-        val counts = tags.messageCounts().associate { it.tagId to it.count }
+        val stats = tags.messageCounts().associate { it.tagId to it }
         return tags.allCompressible().map { tag ->
             CompressibleTag(
                 id = tag.id,
@@ -18,9 +18,11 @@ class RoomConsolidationSource(private val tags: TagDao) : ConsolidationSource {
                 readCount = tag.readCount,
                 lastDecayAt = tag.lastDecayAt,
                 currentLevel = tag.currentLevel,
+                lastSeenAt = tag.lastSeenAt,
                 createdAt = tag.createdAt,
                 lastCompressedAt = tag.lastCompressedAt,
-                messageCount = counts[tag.id] ?: 0,
+                messageCount = stats[tag.id]?.count ?: 0,
+                totalChars = stats[tag.id]?.chars ?: 0,
             )
         }
     }

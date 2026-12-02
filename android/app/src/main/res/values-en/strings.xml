@@ -669,6 +669,8 @@
     <string name="notice_remediation_failed">Couldn\'t tidy the format; showing the original answer</string>
     <string name="notice_output_degraded">This session is using a safer processing mode</string>
     <string name="notice_output_fallback">Original answer restored</string>
+    <string name="view_original_answer">View original answer</string>
+    <string name="dead_content_collapsed">[Search failed, collapsed]</string>
     <!-- §14: collapsed dead-content step title -->
     <string name="msg_expand_all">Expand all</string>
     <string name="msg_variant_prev">Previous version</string>

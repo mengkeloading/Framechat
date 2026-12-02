@@ -3572,9 +3572,10 @@ class ChatViewModel(
                     collapseText = finalText
                 }
                 hideApplied -> {
-                    // 场景 2：显示区 = 模型未被删减的原话（含废话），折叠区 = HIDE 处理后的精简文本
-                    displayText = stripFrameworkMarkers(finalContent)
-                    collapseText = finalText
+                    // 场景 2：HIDE 是删除语义——终稿与落库都是剥离后的精简版；
+                    // 原话存 originalContent 供「查看原始回答」对比
+                    displayText = finalText
+                    collapseText = stripFrameworkMarkers(finalContent)
                 }
                 else -> {
                     // 场景 3：没动过正文，不存折叠文本
@@ -3675,11 +3676,8 @@ class ChatViewModel(
                 conversationId == currentConversationId &&
                 stored.memoryEnabled && tagMemory != null
             ) {
-                // 清洗前置：死内容不进打标，只拿干净的 Input/Output 跑提取
-                val cleanOutput = com.simplechat.app.net.DeadContentPruner.prune(timeline)
-                    .filterIsInstance<ReplyBlock.Text>()
-                    .joinToString("\n") { it.text }
-                    .trim()
+                // 打标输入 = HIDE 剥离后的纯正文：无 [[! 标记、无死内容块
+                val cleanOutput = stripFrameworkMarkers(displayText).trim()
                 val tagIds = withContext(NonCancellable) {
                     memoryTurn?.tag(replyId, userMessageId, cleanOutput.ifEmpty { null })
                 }

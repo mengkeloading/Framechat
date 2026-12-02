@@ -689,6 +689,8 @@
     <string name="notice_remediation_failed">格式整理失败，已显示原始回答</string>
     <string name="notice_output_degraded">当前会话采用更稳妥的处理方式</string>
     <string name="notice_output_fallback">已恢复原始回答</string>
+    <string name="view_original_answer">查看原始回答</string>
+    <string name="dead_content_collapsed">[搜索失败，已折叠]</string>
     <string name="msg_expand_all">展开全部</string>
     <string name="msg_variant_prev">上一个版本</string>
     <string name="msg_variant_next">下一个版本</string>

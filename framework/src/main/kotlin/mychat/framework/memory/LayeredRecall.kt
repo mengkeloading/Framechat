@@ -29,7 +29,8 @@ object LayeredRecall {
      * 提及层的强度门槛。
      *
      * 三条路径的语义**不同**，别把它们统一：
-     * - 精确匹配：不看 strength —— 用户自己说出名字，多淡都得认
+     * - 精确匹配：不看 strength、也不看洋葱分层 —— 用户自己说出名字或时段词，
+     *   多淡都得认，按人类特权强制检索最新摘要或原文
      * - 模糊召回：strength >= [Recall.MIN_STRENGTH]（0.22）—— 主动提起，宁缺毋滥
      * - mentions：strength >= 0.05 —— 联想通道，挡住它等于让归档标签彻底死掉
      *
@@ -74,23 +75,7 @@ object LayeredRecall {
     ): RecallResult {
         exactMatch(text, tags)?.let { tag ->
             log("recall:exact tag=" + tag.id.take(8) + " name=" + tag.name)
-            if (TagStrength.current(tag, now) < TagStrength.ARCHIVE_BELOW) {
-                // 归档标签只给名字：不注入摘要与原文，避免已归档的旧内容回流
-                return RecallResult(
-                    listOf(
-                        RecallHit(
-                            tagId = tag.id,
-                            tagName = tag.name,
-                            score = 1f,
-                            text = tag.name,
-                            depth = DEPTH_ARCHIVED,
-                            summary = null,
-                            fallbackText = "",
-                        )
-                    ),
-                    EXACT,
-                )
-            }
+            // 人类特权：直呼标签名 → 无视洋葱分层，强制给最新摘要或原文
             return RecallResult(
                 listOf(detailOf(tag, summaryOf, recentOf, sessionStartedAt, now)),
                 EXACT,
@@ -185,7 +170,6 @@ object LayeredRecall {
 
     private const val DEPTH_EXACT = "exact"
     private const val DEPTH_NAME_ONLY = "name_only"
-    private const val DEPTH_ARCHIVED = "archived"
     private const val EXCERPT = 200
 
     private fun fmt(v: Float): String = "%.3f".format(v)

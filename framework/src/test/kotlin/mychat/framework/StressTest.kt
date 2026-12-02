@@ -157,8 +157,8 @@ private fun t4ConsolidateLatency() {
     val tags = (0 until 1000).map {
         CompressibleTag(
             id = "t$it", strength = 0.4f, readCount = 1, lastDecayAt = NOW - 200 * day,
-            currentLevel = 1, createdAt = NOW - 300 * day, lastCompressedAt = NOW - 40 * day,
-            messageCount = 5,
+            currentLevel = 1, lastSeenAt = NOW - 300 * day, createdAt = NOW - 300 * day,
+            lastCompressedAt = NOW - 40 * day, messageCount = 20, totalChars = 3000,
         )
     }
     val compressor = object : Compressor {
