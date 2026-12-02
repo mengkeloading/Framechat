@@ -1,7 +1,7 @@
 # 标签记忆系统：现状总结与技术问题
 
 状态：现状审计（按代码为准，不是设计稿）。
-范围：`framework/src/main/kotlin/mychat/framework/memory/`（1,624 行）+ `android/app/src/main/java/com/simplechat/app/memory/`（664 行）+ `db/`（tags / tag_summaries / tag_links）。
+范围：`framework/src/main/kotlin/mychat/framework/memory/`（1,979 行）+ `android/app/src/main/java/com/simplechat/app/memory/`（906 行）+ `db/`（tags / tag_summaries / tag_links）。
 关联文档：`ROUTING.md`（技能卡片索引，另一套索引）、`OUTPUT.md`（B 侧）。
 
 ---
@@ -44,25 +44,27 @@
 
 **归档线** `ARCHIVE_BELOW = 0.08`。
 
-**衰减（归档）与压缩（层级）是两套独立的时间，正交（撞车点 #6）**：衰减的 `strength` 决定"还能不能看见"（<0.08 归档，只给名字）；压缩的 `displayLevel`（L1–L4）决定"存多细"（摘要字数档位）。一个标签可同时"仍可见（L1 摘要）"但"强度已很低（接近归档线）"。两者阈值不同（0.08 vs 0.5/1.5/2.0）、周期不同（衰减每轮、压缩按巩固窗口），不要用一个去改另一个。
+**衰减（归档）与压缩（层级）是两套独立的时间，正交（撞车点 #6）**：衰减的 `strength` 决定"还能不能看见"（<0.08 归档，只给名字）；压缩的 `displayLevel`（L1–L4）决定"存多细"（摘要字数档位）。一个标签可同时"仍可见（L1 摘要）"但"强度已很低（接近归档线）"。两者机制不同（衰减每轮按时间衰减；压缩按双锚点：时间锚点 + 数据锚点，见 §5），不要用一个去改另一个。
 
 ---
 
 ## 3. 写入路径（打标）
 
-`Tagger.decide(text, existingTags, embedder)`：
+`Tagger.plan(text, outputText, query, subVec, prevInputVector, candidates, extractor)`（纯函数；`candidates` 是 `ActivePool.of` 取出的活跃候选池，前 50 个）：
 
 ```
 1. 短句否定（≤15 字且含否定）→ Skip("negative_statement")
 2. 寒暄/超短句（你好、在吗、谢谢、好的、嗯… 或长度 ≤2）→ Skip("no_info")
-3. 与现有标签最高余弦 ≥ ASSIGN_MIN(0.65) → Assign(tagId)
-4. 余弦 ≥ NEW_MAX(0.40) 但 < ASSIGN_MIN → Create(reason="ambiguous_new")
-5. 否则 → Create
+3. 主候选与现有标签最高余弦 ≥ MAIN_MERGE_MIN(0.80) → Assign(tagId)
+4. 副候选与主标签向量 ≥ SUB_MAIN_MIN(0.50) → 副候选并入主标签话题，不产生关联
+5. 副候选与某个现有标签 ≥ SUB_EXISTING_MIN(0.60) → 主标签与之建立 tag_links
+6. 本轮 Input 与上一轮 Input 余弦 < MUTATE_MIN(0.45) → 话题突变，切断对上一轮标签的继承
+7. 其余 → Create
 ```
 
-约束：标签上限 `MAX_TAGS = 200`；名字上限 `NAME_LIMIT = 20`。
+约束：标签上限 `MAX_TAGS = 200`；名字上限 `NAME_LIMIT = 20`。候选池之外的老标签不参与本轮打标比较（活跃池 top-50，按热度 = 当前强度 + 7 天内 +1 / 30 天内 +0.5）。
 
-落库（`TagMemoryService.Turn.tag`）：写 `messages.tagId`、更新 `recentMessages`（最多 2 条）、`lastSeenAt`、`msgCount`，并按需更新质心（`msgCount < 10` 才更新）。
+落库（`TagMemoryService.Turn.tag`）：写 `messages.tagId`、更新 `recentMessages`（最多 2 条）、`lastSeenAt`、`msgCount` 与 `totalChars`，并按需更新质心（`msgCount < 10` 才更新）。
 
 ---
 
@@ -76,7 +78,12 @@
 ③ 提及：strength ≥ 0.05，只列名字
 ```
 
-**时间词短路**（`RecentMemory.TimeWords`）：`刚才|刚刚|最近|上次|之前|前面|上一次` 命中时，在 ①②③ 之前直接给最近两个标签的原文，**不提升强度**。
+**时间词短路**（`RecentMemory.TimeWords`）：命中时间词时在 ①②③ 之前直接给原文，**不提升强度**，且**不受滑动窗口去重限制**：
+
+- 最近类（刚才|刚刚|最近|上次|之前|前面|上一次）→ 最近两个标签的原文
+- 时段类（昨天|前天|上周|上个月|上月|前年|半年前|三个月前|一个月前|一年前）→ `periodOf` 折算成日历日或滚动窗，`buildInPeriod` 取该时段内出现过的标签（摘要优先，回落最近一条原文）
+
+**精确命中的特权**：① 命中即强制给摘要+原文，无视归档与分层（归档标签只列名字的分支已删）——用户自己说出名字，说明这事还在他心里。
 
 **注入顺序**（`HookRunner.withBlocks`）：
 
@@ -92,11 +99,11 @@
 
 **逐层压缩**（`Compressor`）：`goalLevel = currentLevel + 1`，不跳层。目标长度 L1/L2/L3/L4 = 200/100/40/12 字。输入是**该标签下全部 user + assistant 消息**（`[role] content` 拼接），`sourceRefs` 含全部消息 id。prompt 明确要求"只记录用户明确说过的事、你给出的代码和方案，不记录推测/寒暄"。
 
-**间隔**（`LevelPolicy`）：巩固窗口 48h；L0→L1 0 天、L1→L2 7 天、L2→L3 14 天、L3→L4 30 天，从 `lastCompressedAt` 起算。
+**间隔**（`LevelPolicy`，双锚点）：时间锚点 = `lastSeenAt>0 ? lastSeenAt : createdAt`，每闲置满 `LAYER_DAYS = 7` 天剥一层，夹在 0..4，一次只压一层；数据锚点 = `totalChars > 2000` 或 `messageCount > 15`——只有时间到但数据太少 → `DATA_POOR` 保持全量不压。`force` 路径无视数据锚点。
 
 **mention 提取**：摘要末尾 `MENTIONS: A, B`（最多 5 个），正文剥掉该行。
 
-**整理**（`Consolidator`）：每 12 小时一次，`maxPerRun = 5`，报告 `scanned / compressed / notDueWindow / notDueStrength / noSource / compressSkipped / failed / capped / durationMs`。
+**整理**（`Consolidator`）：每 12 小时一次，`maxPerRun = 5`，报告 `scanned / compressed / notDueWindow(=DATA_POOR) / notDueStrength(=AT_LEVEL) / noSource / compressSkipped / failed / capped / durationMs`。
 
 ---
 
@@ -104,18 +111,22 @@
 
 | 参数 | 值 | 位置 |
 |---|---:|---|
-| 归入门槛 `ASSIGN_MIN` | 0.65 | TagMemory |
-| 新建上限 `NEW_MAX` | 0.40 | TagMemory |
+| 主合并门槛 `MAIN_MERGE_MIN` | 0.80 | Tagger |
+| 副并入门槛 `SUB_MAIN_MIN` | 0.50 | Tagger |
+| 副关联门槛 `SUB_EXISTING_MIN` | 0.60 | Tagger |
+| 话题突变门槛 `MUTATE_MIN` | 0.45 | Tagger |
 | 标签上限 | 200 | TagMemory |
 | 名字长度 | 20 | TagMemory |
 | 召回相似度 `Recall.MIN` | 0.68 | TagMemory |
 | 模糊强度门槛 | 0.22 | TagMemory |
 | 提及门槛 | 0.05 | LayeredRecall |
-| 强度上限/初值/提升 | 3.0 / 1.0 / +0.3 | TagStrength |
+| 强度上限/初值/提升 | 5.0 / 1.0 / +0.3 | TagStrength |
 | 惩罚（否定/评审/删除） | 0.5 / 0.2 / 0.3 | TagStrength |
 | 归档线 | 0.08 | TagStrength |
 | 压缩目标长度 | 200/100/40/12 | LevelPolicy |
-| 巩固窗口 | 48h | LevelPolicy |
+| 洋葱分层周期 | 7 天/层 | LevelPolicy |
+| 数据锚点 | 2000 字或 15 条 | LevelPolicy |
+| 活跃候选池 | top-50 | ActivePool |
 | 整理周期 / 单次上限 | 12h / 5 | Consolidator |
 | 最近原文条数 | 2 | RecentMemory |
 
@@ -131,11 +142,9 @@
 
 建议：改为 `message_tags` 关联表（多对多），或至少允许"主标签 + 次标签"两列。代价：迁移 + 打标结果结构变化。
 
-### P0-2 归档标签仍参与"精确召回"
+### P0-2 归档标签仍参与"精确召回"——已按设计定案
 
-`LayeredRecall` 注释写明"精确命中不看强度（归档也认）"。后果：一个已被判定为"可以忘掉"的标签，只要用户恰好说出它的名字，就会连摘要带原文一起注入。
-
-这是有意的（名字精确命中信息量最高），但它与"归档 = 不再参与"的直觉矛盾。建议：归档层给"只列名字、不给原文"，并记 `recall:exact archived=1`，让行为可观测。
+精确命中不看强度（归档也认）且**强制给摘要+原文**。这是有意的人类特权：用户自己说出名字，说明这事还在他心里，装失忆比召回错的更糟。归档标签在模糊/提及层仍不参与。行为可观测（`recall:exact` 日志）。
 
 ### P0-3 压缩来源只有"当前标签下的消息"，跨标签内容会丢
 
@@ -143,11 +152,9 @@
 
 建议：压缩时把 `tag_links` 的共现标签作为"参考上下文"（只读不写），或在 prompt 里附上共现标签的名字，至少让模型知道"还有别的相关话题"。
 
-### P1-1 `ASSIGN_MIN` 的注释与常量不一致
+### P1-1 `ASSIGN_MIN` 的注释与常量不一致——已修
 
-`TagMemory.kt:175` 注释写 `ASSIGN_MIN（0.55）`，实际常量是 `0.65`（`:67` 是对的）。
-
-这类漂移比代码 bug 更危险：调参时按注释算，结果差 0.1。建议注释改为引用常量名而非复制数值。
+常量已改名 `Tagger.MAIN_MERGE_MIN = 0.80`，注释改为引用常量名（`TagMemory.kt:289`）。旧值 0.65/0.55 的漂移已消除。
 
 ### P1-2 两套层级命名并存
 
@@ -173,7 +180,7 @@
 
 ### P2-2 打标要跟全部标签比余弦，缓存策略未明确
 
-`Tagger.decide` 需要与现有标签比余弦。200 个标签 × 每次打标 = 200 次比较；若每次都重算向量，成本随标签数线性上升。
+`Tagger.plan` 与活跃候选池（top-50）比余弦，单轮最多 50 次比较；池外的老标签不参与。若每次都重算向量，成本随标签数线性上升。
 
 建议：标签向量按 `(tagId, name)` 缓存（与 `SemanticButler.sampleVector` 同思路），名字改了才重算。
 
@@ -221,7 +228,7 @@ prompt 写了"不要记录推测"，但没有后置过滤。断言只能验"prom
 
 **能用的部分**：打标准入、三层召回、时间词短路、逐层压缩、整理报告，都有日志可追，压力测试有基线。
 
-**必须修的**：P0-1（一标签对多消息）、P0-2（归档仍被精确召回）、P1-1（注释与常量不一致）、P2-1（`IN` 上限）。
+**必须修的**：P0-1（一标签对多消息）、P2-1（`IN` 上限）。P0-2（归档精确召回）与 P1-1（注释漂移）已定案/已修。
 
 **可以先记账的**：P1-2 / P1-3（两套命名、`depth` 冗余）、P3-1（压缩后置校验）、P3-2（mentions 时机）。
 
