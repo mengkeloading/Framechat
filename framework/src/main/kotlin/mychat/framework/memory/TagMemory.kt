@@ -370,14 +370,14 @@ object Recall {
     )
 
     /**
-     * 「相关内容」一行：告诉模型还记着别的什么话题。
+     * 「相关标签」一行：只列名字，不展开正文 —— 展开是点名时的另一条路。
      *
      * 共现过的话题往往就是用户接下来要问的，点名比让它自己想起来便宜得多。
      */
     fun formatRelated(names: List<String>): String? {
         val top = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(RELATED_MAX)
         if (top.isEmpty()) return null
-        return "\n\n相关内容：" + top.joinToString(" / ") + "\n（要看哪个，说它的名字）"
+        return "\n\n相关标签：[" + top.joinToString(", ") + "]"
     }
 
     /** 拼进注入块的整段文本。边界说明是内容的一部分，不是可选装饰。 */

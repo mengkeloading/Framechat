@@ -204,35 +204,13 @@ class TagMemoryService(
 
         /** 与某个标签共现最多的标签名（最多 5 个）。 */
         /**
-         * 「相关内容」：按共现次数取，但**淡到 0.2 以下的不列**。
+         * 「相关标签」：按共现次数取前 3 个标签名（DAO 的 LIMIT 3 查询）。
          *
-         * 先取 id 再查强度，在 Kotlin 里按衰减后的值过筛 —— 落库的 strength
-         * 只是上次写入时的快照，直接拿它比会用到过期数字。
+         * 不按强度筛：归档标签当路标仍有价值，且只列名字不展开正文，过期强度无关紧要。
          */
         private suspend fun relatedNames(tagId: String): List<String> {
             val dao = links ?: return emptyList()
-            val ids = runCatching { dao.linksOf(tagId) }
-                .getOrDefault(emptyList())
-                .sortedWith(
-                    compareByDescending<com.simplechat.app.db.TagLinkEntity> { it.coCount }
-                        .thenByDescending { it.updatedAt }
-                )
-                .map { it.toTag }
-                .filter { it != tagId }
-                .distinct()
-                .take(Recall.RELATED_MAX * 3)
-            if (ids.isEmpty()) return emptyList()
-            val now = System.currentTimeMillis()
-            val rows = runCatching { ids.chunked(IN_BATCH_SIZE).flatMap { tags.nameStrengths(it) } }.getOrDefault(emptyList())
-            val byId = rows.associateBy { it.id }
-            val pairs = ids.mapNotNull { id ->
-                byId[id]?.let { row ->
-                    row.name to TagStrength.currentOf(
-                        row.strength, row.lastDecayAt, row.readCount, now,
-                    )
-                }
-            }
-            return mychat.framework.memory.RelatedNames.filter(pairs).take(Recall.RELATED_MAX)
+            return runCatching { dao.linksOf(tagId) }.getOrDefault(emptyList())
         }
 
         /** 打标：与检索用同一份快照，新建的标签本轮不参与召回。 */

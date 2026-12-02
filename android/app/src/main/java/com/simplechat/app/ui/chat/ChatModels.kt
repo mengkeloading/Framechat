@@ -300,6 +300,15 @@ data class UiMessage(
      */
     val notice: mychat.framework.entity.Notice? = null,
 ) {
+
+    /**
+     * 复制 / 分享的取数口：UI 只从这里拿要复制的文本。
+     *
+     * 显示区文本（剥离后的精简版）；VM 不碰剪贴板与分享面板，
+     * 那些是 Composable 的职责（用平台 API 的 copy/share 也在 UI 层）。
+     */
+    val contentToCopy: String get() = content
+
     val streaming: Boolean get() = status == MessageStatus.STREAMING
     internal val hasReasoning: Boolean get() = !reasoning.isNullOrBlank()
 

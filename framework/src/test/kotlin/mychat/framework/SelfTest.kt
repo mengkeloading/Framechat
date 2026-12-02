@@ -1805,8 +1805,8 @@ private fun translateTests() {
 // ---------- 记忆目录 ----------
 
 private fun directoryTests() {
-    fun e(name: String, count: Int, strength: Float) =
-        mychat.framework.memory.TagEntry(name, name, count, strength)
+    fun e(name: String, strength: Float, links: Int) =
+        mychat.framework.memory.TagEntry(name, name, strength, links)
 
     // 1. 0 个标签：不注入
     eq("dir: 空不注入", null, mychat.framework.memory.DirectoryFormatter.format(emptyList()))
@@ -1815,28 +1815,44 @@ private fun directoryTests() {
     eq(
         "dir: 一个标签不注入",
         null,
-        mychat.framework.memory.DirectoryFormatter.format(listOf(e("只有一个", 3, 1.0f)))
+        mychat.framework.memory.DirectoryFormatter.format(listOf(e("只有一个", 1.0f, 0)))
     )
 
-    // 3. 2 个标签：两行
+    // 3. 2 个标签：两行，索引格式（只名字 + 档位 + 关联数）
     val two = mychat.framework.memory.DirectoryFormatter.format(
-        listOf(e("A", 12, 1.2f), e("B", 2, 0.9f))
+        listOf(e("A", 1.2f, 3), e("B", 0.9f, 1))
     )
     check("dir: 两个标签两行", two != null && two.lines().size == 3, two)
-    check("dir: 带条数", two != null && two.contains("- A（12 条）") && two.contains("- B（2 条）"), two)
+    check(
+        "dir: 索引格式带档位与关联数",
+        two != null && two.contains("A (强度:summary, 关联:3个)") && two.contains("B (强度:summary, 关联:1个)"),
+        two,
+    )
+    check("dir: 不输出摘要", two != null && !two.contains("条"), two)
 
     // 4. 12 个标签：只给前 10（按强度降序）
-    val many = (1..12).map { e("T" + it, it, it / 10f) }
+    val many = (1..12).map { e("T" + it, it / 10f, it) }
     val top = mychat.framework.memory.DirectoryFormatter.format(many)!!
     eq("dir: 最多十项", 11, top.lines().size) // 标题 + 10 行
-    check("dir: 最强的最靠前", top.lines()[1].startsWith("- T12"), top)
+    check("dir: 最强的最靠前", top.lines()[1].startsWith("T12"), top)
 
-    // 5. 弱标签标「正在淡化」
-    val fading = mychat.framework.memory.DirectoryFormatter.format(
-        listOf(e("新", 3, 1.0f), e("旧", 1, 0.3f))
+    // 5. 档位随强度变化
+    val tiers = mychat.framework.memory.DirectoryFormatter.format(
+        listOf(e("强", 2.0f, 0), e("中", 0.9f, 0), e("弱", 0.3f, 0), e("归档", 0.05f, 0))
     )!!
-    check("dir: 弱标签标记淡化", fading.contains("- 旧（1 条，正在淡化）"), fading)
-    check("dir: 强标签不标", !fading.contains("- 新（3 条，正在淡化）"), fading)
+    check("dir: 强标签 full 档", tiers.contains("强 (强度:full, 关联:0个)"), tiers)
+    check("dir: 中标签 summary 档", tiers.contains("中 (强度:summary, 关联:0个)"), tiers)
+    check("dir: 弱标签 name_only 档", tiers.contains("弱 (强度:name_only, 关联:0个)"), tiers)
+    check("dir: 归档标签 archived 档", tiers.contains("归档 (强度:archived, 关联:0个)"), tiers)
+
+    // 6. 相关标签：只列名字，不展开正文
+    val hitA = mychat.framework.memory.RecallHit(
+        tagId = "A", tagName = "A", score = 0.9f,
+        text = "关于 A 的记录", depth = "full", summary = "关于 A 的记录",
+    )
+    val recalled = mychat.framework.memory.Recall.formatBlock(hitA, listOf("B", "C"))!!
+    check("dir: 回忆块含相关标签名", recalled.contains("相关标签：[B, C]"), recalled)
+    check("dir: 相关标签不展开正文", !recalled.contains("关于 B"), recalled)
 
     // 展开块：排在回忆之后
     val expandBlock = "【展开】关于「标签A」：\n更细的内容"

@@ -1,37 +1,39 @@
 package com.simplechat.app.memory
 
 import com.simplechat.app.db.TagDao
-import mychat.framework.memory.MemoryDirectory
+import com.simplechat.app.db.TagLinkDao
 import mychat.framework.memory.TagEntry
+import mychat.framework.memory.MemoryDirectory
 import mychat.framework.memory.TagStrength
 
 /**
- * 记忆目录：标签 + 每个标签下的消息数。
+ * 用 Room 实现记忆目录：标签 + 衰减后的强度 + 关联标签数（tag_links 两个方向合计）。
  *
- * 消息数用 LEFT JOIN 一次拿到（没有消息的标签记 0），不逐个 count ——
- * 标签一多就是 N 次查询。
+ * 强度取衰减后的值，与召回同一套公式 —— 目录里「正在淡化」的判断才不会
+ * 和召回时的取舍打架。
  */
 class RoomMemoryDirectory(
     private val tags: TagDao,
+    private val links: TagLinkDao,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : MemoryDirectory {
 
     override suspend fun list(limit: Int): List<TagEntry> {
         val now = clock()
-        val counts = tags.messageCounts().associate { it.tagId to it.count }
+        val degrees = linkedMapOf<String, Int>()
+        runCatching {
+            links.outDegrees().forEach { degrees.merge(it.tagId, it.links, Int::plus) }
+            links.inDegrees().forEach { degrees.merge(it.tagId, it.links, Int::plus) }
+        }
         return tags.all()
             .map { tag ->
                 TagEntry(
                     id = tag.id,
                     name = tag.name,
-                    count = counts[tag.id] ?: 0,
-                    strength = TagStrength.currentOf(
-                        tag.strength, tag.lastDecayAt, tag.readCount, now,
-                    ),
+                    strength = TagStrength.currentOf(tag.strength, tag.lastDecayAt, now),
+                    links = degrees[tag.id] ?: 0,
                 )
             }
-            .sortedByDescending { it.strength }
             .distinctBy { it.name.lowercase() }
-            .take(limit)
     }
 }

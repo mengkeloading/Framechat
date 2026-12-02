@@ -157,7 +157,7 @@ internal fun MessageShareTools(
             val snapshot = document()
             runExport {
                 val text = withContext(Dispatchers.Default) {
-                    require(snapshot.messages.sumOf { it.content.length.toLong() + it.attachments.filterNot { a -> a.isImage }.sumOf { a -> a.data.length.toLong() } } <= MAX_SHARE_TEXT_CHARS) {
+                    require(snapshot.messages.sumOf { it.contentToCopy.length.toLong() + it.attachments.filterNot { a -> a.isImage }.sumOf { a -> a.data.length.toLong() } } <= MAX_SHARE_TEXT_CHARS) {
                         resources.getString(R.string.share_copy_too_long)
                     }
                     sharedPlainText(snapshot, resources.getString(R.string.export_role_me), resources.getString(R.string.export_role_ai), resources.getString(R.string.share_image_attachment_note)).also {

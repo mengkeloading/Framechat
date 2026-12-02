@@ -24,7 +24,10 @@ data class DirectiveTrace(
 )
 
 data class ProcessResult(
+    /** 剥离后的展示文本（displayText）：UI 显示与复制都用它。 */
     val text: String,
+    /** 处理前的原文（originalText）：HIDE 删掉的内容供 UI 回溯「查看原话」。 */
+    val originalText: String,
     val log: List<DirectiveTrace>,
     /** 元信息型指令的产出，例如 used=[skill_code, skill_novel]。 */
     val meta: Map<String, List<String>> = emptyMap()
@@ -68,7 +71,7 @@ class DirectiveEngine(
         val stripped = stripMarkers(rendered)
         val cleaned = stripFrameworkSections(stripped)
         // 删掉指令块后往往会留下一个孤立的换行（「正文\n[[!HIDE]]…」）
-        return ProcessResult(cleaned.trimEnd(), log, meta)
+        return ProcessResult(cleaned.trimEnd(), raw, log, meta)
     }
 
     /** `[[!USED:a,b]]`：删标记、把 id 收进 meta。不是包裹型，不需要闭合。 */

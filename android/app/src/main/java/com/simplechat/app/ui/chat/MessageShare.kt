@@ -95,7 +95,7 @@ internal fun sharedPlainText(document: MessageShareDocument, me: String, assista
     appendLine(document.title)
     document.messages.forEach { message ->
         appendLine().appendLine(if (message.role == MessageRole.USER) me else assistant)
-        appendLine(message.content)
+        appendLine(message.contentToCopy)
         message.attachments.forEach { attachment ->
             appendLine(if (attachment.kind == Attachment.Kind.IMAGE) "$image: ${attachment.name}" else "${attachment.name}\n${attachment.data}")
         }

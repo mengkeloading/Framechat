@@ -3618,7 +3618,7 @@ class ChatViewModel(
                     // 场景 2：HIDE 是删除语义——终稿与落库都是剥离后的精简版；
                     // 原话存 originalContent 供「查看原始回答」对比
                     displayText = finalText
-                    collapseText = stripFrameworkMarkers(finalContent)
+                    collapseText = stripFrameworkMarkers(directiveResult.originalText)
                 }
                 else -> {
                     // 场景 3：没动过正文，不存折叠文本

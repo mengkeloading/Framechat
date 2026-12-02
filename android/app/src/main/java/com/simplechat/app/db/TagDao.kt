@@ -108,10 +108,6 @@ interface TagDao {
     @Query("UPDATE tags SET recentMessages = :recent, lastSeenAt = :now WHERE id = :id")
     suspend fun setRecent(id: String, recent: String, now: Long)
 
-    /** 只看名字与强度：相关内容要在 Kotlin 里按衰减后的强度过筛。 */
-    @Query("SELECT id, name, strength, readCount, lastDecayAt FROM tags WHERE id IN (:ids)")
-    suspend fun nameStrengths(ids: List<String>): List<TagNameStrength>
-
     /** 质心更新：向量与计数必须一起写，否则下次会按错误的权重加权。 */
     @Query("UPDATE tags SET embedding = :embedding, msgCount = :count WHERE id = :id")
     suspend fun setEmbedding(id: String, embedding: ByteArray, count: Int)
@@ -157,15 +153,6 @@ interface TagDao {
     )
     suspend fun recentUserContents(tagId: String, limit: Int): List<String>
 }
-
-/** 过筛「相关内容」用的投影：强度带着衰减参数一起取回来。 */
-data class TagNameStrength(
-    val id: String,
-    val name: String,
-    val strength: Float,
-    val readCount: Int,
-    val lastDecayAt: Long,
-)
 
 /** 聚合查询的投影：不是表。 */
 data class TagMessageCount(
@@ -238,6 +225,26 @@ interface TagLinkDao {
     @Query("SELECT * FROM tag_links WHERE fromTag = :from ORDER BY coCount DESC")
     suspend fun linksOf(from: String): List<TagLinkEntity>
 
+    /**
+     * 与 [tagId] 共现最多的前 3 个标签名（按共现次数倒序）。
+     *
+     * 不排除归档标签：归档只是不再主动召回，当路标仍有价值。
+     */
+    @Query(
+        "SELECT t.name FROM tag_links l JOIN tags t ON t.id = l.toTag " +
+            "WHERE l.fromTag = :tagId AND l.toTag != :tagId " +
+            "ORDER BY l.coCount DESC LIMIT 3"
+    )
+    suspend fun linksOf(tagId: String): List<String>
+
+    /** 每个标签作为 fromTag 的关联数（有向出度）。 */
+    @Query("SELECT fromTag AS tagId, COUNT(*) AS links FROM tag_links GROUP BY fromTag")
+    suspend fun outDegrees(): List<TagLinkDegree>
+
+    /** 每个标签作为 toTag 的关联数（有向入度）。 */
+    @Query("SELECT toTag AS tagId, COUNT(*) AS links FROM tag_links GROUP BY toTag")
+    suspend fun inDegrees(): List<TagLinkDegree>
+
     @Query("DELETE FROM tag_links")
     suspend fun clearAllLinks()
 }
@@ -256,4 +263,10 @@ data class TagLinkEntity(
     val toTag: String,
     val coCount: Int = 1,
     val updatedAt: Long,
+)
+
+/** 一个标签的关联标签数（出度或入度）。 */
+data class TagLinkDegree(
+    val tagId: String,
+    val links: Int,
 )

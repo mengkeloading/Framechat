@@ -83,7 +83,7 @@ private fun t1RecallLatency() {
 /** T2：20 个标签的注入块长度（常态上限）。 */
 private fun t2InjectionLength() {
     val directory = mychat.framework.memory.DirectoryFormatter.format(
-        (0 until 20).map { mychat.framework.memory.TagEntry("t$it", "话题$it", 5 + it, 1.4f) }
+        (0 until 20).map { mychat.framework.memory.TagEntry("t$it", "话题$it", 1.4f, it) }
     )
     val summary = "决定用 Kotlin 重写模块系统。".repeat(10)
     val hit = mychat.framework.memory.RecallHit(

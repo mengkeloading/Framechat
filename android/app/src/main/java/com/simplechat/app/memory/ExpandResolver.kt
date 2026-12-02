@@ -64,7 +64,7 @@ class ExpandResolver(
 
     companion object {
         /**
-         * 模型看到的是「- 标签A（5 条）」，回写时很容易把括号里的内容一起带上。
+         * 模型看到的是「标签A (强度:summary, 关联:3个)」，回写时很容易把括号里的内容一起带上。
          * 去掉末尾的「（…）」/「(…)」再匹配，比要求模型逐字复述现实。
          */
         fun normalizeName(raw: String): String =

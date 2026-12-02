@@ -152,8 +152,8 @@ private fun preview(
  */
 private fun previewWithMemory(registry: ModuleRegistry) {
     val entries = listOf(
-        mychat.framework.memory.TagEntry("a", "标签A", 5, 1.5f),
-        mychat.framework.memory.TagEntry("b", "标签B", 2, 0.4f),
+        mychat.framework.memory.TagEntry("a", "标签A", 1.5f, 5),
+        mychat.framework.memory.TagEntry("b", "标签B", 0.4f, 2),
     )
     val directory = mychat.framework.memory.DirectoryFormatter.format(entries)
     val recall = Recall.formatBlock(
@@ -217,7 +217,7 @@ private fun previewWithMemory(registry: ModuleRegistry) {
     val dirAt = block.indexOf("【记忆目录】")
     val recallAt = block.indexOf("【回忆】")
     check("memory: 目录在回忆之前", dirAt >= 0 && recallAt > dirAt, "dir=$dirAt recall=$recallAt")
-    check("memory: 弱标签标淡化", block.contains("标签B（2 条，正在淡化）"), block.take(200))
+    check("memory: 弱标签标索引格式", block.contains("标签B (强度:name_only, 关联:2个)"), block.take(200))
     check("memory: 召回给了摘要", block.contains("决定用 Kotlin 重写模块系统"), block.take(400))
 }
 

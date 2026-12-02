@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v8：新增 attachment_refs（落盘图片的引用，删会话时据此清理文件）
     // v9：附件可被多个会话引用（分叉后删除原会话不能丢图）
     // v10：消息记录 prompt 缓存命中量（用量与余额页按命中/未命中分别计价）
-    // v22：新增 tag_links（标签共现，用于「相关内容」）
+    // v22：新增 tag_links（标签共现，用于「相关标签」）
     // v26：messages 增加 contentKind（协议消息标记：正文空、只有过程块）
     // v27：新增 message_tags（多对多）+ tags.status（active/superseded）
     // v28：新增 message_input_processing（A 侧折叠与撤回的文本对）
