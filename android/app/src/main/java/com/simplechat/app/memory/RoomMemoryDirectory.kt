@@ -30,7 +30,7 @@ class RoomMemoryDirectory(
                 TagEntry(
                     id = tag.id,
                     name = tag.name,
-                    strength = TagStrength.currentOf(tag.strength, tag.lastDecayAt, now),
+                    strength = TagStrength.currentOf(tag.strength, tag.lastDecayAt, tag.readCount, now),
                     links = degrees[tag.id] ?: 0,
                 )
             }
