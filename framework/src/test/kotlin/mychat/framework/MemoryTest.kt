@@ -172,6 +172,30 @@ private fun taggingTests() {
     // 池内找不到才新建
     val newFromPool = Tagger.plan("帮我写个函数", "", origin, null, null, pool).main
     check("pool: 池内无相似 → 新建", newFromPool is TagDecision.Create, newFromPool.toString())
+
+    // 12. 闲聊门禁：chat 意图 + 无英文技术词/生活实体 → 不打标
+    eq("tag: 闲聊无实体 → chat_no_topic", "chat_no_topic",
+        (Tagger.plan("今天好热啊", "", origin, null, null, listOf(tag("a", vec(0.10f))), intent = "chat").main as? TagDecision.Skip)?.reason)
+    check("tag: 闲聊带英文词照常打标",
+        Tagger.plan("今天好热啊 Rust", "", origin, null, null, listOf(tag("a", vec(0.10f))), intent = "chat").main is TagDecision.Create)
+    check("tag: 闲聊带生活实体照常打标",
+        Tagger.plan("今天天气怎么样", "", origin, null, null, listOf(tag("a", vec(0.10f))), intent = "chat").main !is TagDecision.Skip)
+    eq("tag: 非闲聊不受门禁影响", null,
+        (Tagger.plan("今天好热啊", "", origin, null, null, listOf(tag("a", vec(0.10f))), intent = "code").main as? TagDecision.Skip)?.reason)
+
+    // 13. 空提取挂靠：提不出名字时归到半小时内活跃过的标签
+    val now2 = 1_700_000_000_000L
+    fun seenTag(id: String, lastSeenAt: Long) =
+        TagRecord(id, "标签$id", null, vec(0.1f), lastSeenAt = lastSeenAt)
+    val recentPool = listOf(seenTag("a", now2 - 5 * 60_000L), seenTag("b", now2 - 20 * 60_000L))
+    val attached = Tagger.plan("那它呢", "", origin, null, null, recentPool, now = now2).main
+    check("tag: 空提取挂靠最近活跃标签", attached is TagDecision.Assign, attached.toString())
+    eq("tag: 挂靠半小时内的标签", "a", (attached as? TagDecision.Assign)?.tagId)
+    val stalePool = listOf(seenTag("a", now2 - 60 * 60_000L))
+    check("tag: 超过半小时不挂靠",
+        Tagger.plan("那它呢", "", origin, null, null, stalePool, now = now2).main is TagDecision.Skip)
+    check("tag: 空池不挂靠",
+        Tagger.plan("那它呢", "", origin, null, null, emptyList(), now = now2).main is TagDecision.Skip)
 }
 
 // ---------- mentions 与质心 ----------

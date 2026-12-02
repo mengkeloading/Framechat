@@ -26,6 +26,7 @@ fun main() {
     fitTests()
     decideIntegrationTests()
     blacklistTests()
+    prefixStripTests()
 
     if (failures.isEmpty()) {
         println("PASS $passed / $passed")
@@ -92,6 +93,19 @@ private fun fitTests() {
     eq("超长截到 15 字", 15, TagNameSanitizer.fit("一二三四五六七八九十多余的继续写").length)
     eq("恰好 15 字不动", "一二三四五六七八九十X", TagNameSanitizer.fit("一二三四五六七八九十X"))
     eq("extract 同样截断", "KotlinCoroutin…", TagNameSanitizer.extract("KotlinCoroutinesFlowCollector"))
+}
+
+/** 动宾剥离：句首动宾前缀强制截掉，只留名词。 */
+private fun prefixStripTests() {
+    println("== 动宾剥离")
+    eq("帮我讲个故事 → 故事", "故事", TagNameSanitizer.extract("帮我讲个故事"))
+    eq("我想写一段代码 → 代码", "代码", TagNameSanitizer.extract("我想写一段代码"))
+    eq("帮我查一下 Docker → Docker", "Docker", TagNameSanitizer.extract("帮我查一下 Docker"))
+    eq("请问怎么用数据库 → 数据库", "数据库", TagNameSanitizer.extract("请问怎么用数据库"))
+    eq("叠句逐层剥净", "代码", TagNameSanitizer.extract("我想能否写一段代码"))
+    eq("长前缀优先于短前缀", "数据库", TagNameSanitizer.extract("请问使用数据库"))
+    check("句中动宾不剥", TagNameSanitizer.extractAll("我喜欢讲故事").contains("讲故事"))
+    eq("剥完为空 → null", null, TagNameSanitizer.extract("帮我"))
 }
 
 /** 时间词与疑问词：整句含时间词不建标；候选含疑问词 Skip。 */

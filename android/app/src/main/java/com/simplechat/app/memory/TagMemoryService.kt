@@ -38,6 +38,7 @@ class TagMemoryService(
     private val compressor: mychat.framework.memory.compress.Compressor? = null,
     private val extractor: mychat.framework.memory.TagNameExtractor =
         mychat.framework.memory.RegexTagNameExtractor,
+    private val intentProvider: mychat.framework.memory.IntentProvider? = null,
 ) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
@@ -218,9 +219,17 @@ class TagMemoryService(
             return runCatching {
                 val subVec = outputText?.takeIf { it.isNotBlank() }?.let { embedder.embedQuery(it) }
                 val now = System.currentTimeMillis()
+                val intent = intentProvider?.let {
+                    // intentOf 是 suspend，runCatching 的 lambda 不是 —— 显式 try/catch
+                    try {
+                        it.intentOf(text)
+                    } catch (t: Throwable) {
+                        null
+                    }
+                }
                 val plan = Tagger.plan(
                     text, outputText.orEmpty(), query, subVec, lastInputVector,
-                    ActivePool.of(snapshot, now), extractor,
+                    ActivePool.of(snapshot, now), extractor, intent,
                 )
                 val tagIds = mutableListOf<String>()
                 var decayCount = 0

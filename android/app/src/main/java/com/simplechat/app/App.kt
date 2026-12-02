@@ -343,6 +343,7 @@ class AppContainer(private val app: Application) {
             links = database.tagLinkDao(),
             messageTags = database.messageTagDao(),
             compressor = compressor,
+            intentProvider = com.simplechat.app.memory.ButlerIntentProvider(butlerManager, settingsStore),
         )
     }
 

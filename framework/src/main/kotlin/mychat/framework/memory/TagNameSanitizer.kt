@@ -47,6 +47,19 @@ object TagNameSanitizer {
      */
     private val NOISE_WORDS = Regex("聊|聊过|啥|嘛|呗|咋|咋样|为什么|为何|谁|哪|哪里|什么|怎么")
 
+    /**
+     * 动宾前缀：提取前强制截掉，只留名词（「帮我讲个故事」→「故事」）。
+     *
+     * 长前缀优先（「请问」先于「请」），循环截到不再变化 —— 「我想能否写一段」
+     * 这类叠句要逐层剥干净。剥离只发生在句首：句中的动词是话题的一部分。
+     */
+    private val VERB_PREFIXES = listOf(
+        "帮我", "给我", "讲个", "写一段", "查一下", "请问", "怎么做", "为什么",
+        "我想", "能否", "可以", "麻烦", "请", "来一个", "来个",
+    )
+
+    private val VERB_PREFIXES_LONGEST_FIRST = VERB_PREFIXES.sortedByDescending { it.length }
+
     /** 整句语气词：全是这些字时没有话题，不提取。 */
     private val INTERJECTION_CHARS = "啊哦呃咦呜吁嗯哈呀喂噢诶喔"
 
@@ -57,7 +70,7 @@ object TagNameSanitizer {
      * 已明确的实体重新搅成一句长文本。
      */
     fun extractAll(text: String): List<String> {
-        val trimmed = text.trim()
+        val trimmed = stripVerbPrefixes(text)
         if (trimmed.isEmpty()) return emptyList()
         if (trimmed.all { it in INTERJECTION_CHARS }) return emptyList()
         if (TIME_WORDS.containsMatchIn(trimmed)) return emptyList()
@@ -88,7 +101,7 @@ object TagNameSanitizer {
      * 只该在 extract 返回 null 且输入够长时使用 —— 纯语气词句不值得建标签。
      */
     fun fallbackName(text: String, minLength: Int = 6): String? {
-        val trimmed = text.trim()
+        val trimmed = stripVerbPrefixes(text)
         if (trimmed.length < minLength) return null
         if (TIME_WORDS.containsMatchIn(trimmed)) return null
         val core = junkOut(trimmed.take(FALLBACK_LIMIT))
@@ -100,6 +113,21 @@ object TagNameSanitizer {
     /** 截断到 [MAX_LENGTH] 字：超长时留 14 字加省略号，总长仍不超上限。 */
     fun fit(name: String): String =
         if (name.length <= MAX_LENGTH) name else name.take(MAX_LENGTH - 1) + "…"
+
+    private fun stripVerbPrefixes(text: String): String {
+        var working = text.trim()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (p in VERB_PREFIXES_LONGEST_FIRST) {
+                if (working.startsWith(p)) {
+                    working = working.removePrefix(p).trim()
+                    changed = true
+                }
+            }
+        }
+        return working
+    }
 
     private fun junkOut(s: String): String =
         s.map { if (it in FILLER_CHARS || it in INTERJECTION_CHARS) ' ' else it }

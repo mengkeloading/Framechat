@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+import mychat.framework.butler.Intent
+
 /**
  * 标签记忆：用向量给对话贴标签，下一轮遇到相似话题就把上次的内容捞回来。
  *
@@ -93,6 +95,9 @@ object Tagger {
     /** 没有信息量的寒暄：给它们建标签只会把目录塞满。 */
     val NO_INFO_WORDS = listOf("你好", "在吗", "谢谢", "好的", "嗯", "哦", "哈", "再见")
 
+    /** 空提取挂靠窗口：半小时内归入过的标签才算「活跃」。 */
+    const val RECENT_ATTACH_MS = 30 * 60_000L
+
     /** 比这还短的输入不可能是一个话题。 */
     const val NO_INFO_MAX_LENGTH = 2
 
@@ -107,6 +112,9 @@ object Tagger {
      * - 副标签（宽出）：Output 提取出 subCandidate 才判；与主标签向量
      *   > [SUB_MAIN_MIN] 视为并入主标签（不关联）；否则与某个现有标签
      *   > [SUB_EXISTING_MIN] 则关联（tag_links）。
+     * - 闲聊门禁：意图为 chat 且无英文技术词/生活实体 → Skip(chat_no_topic)。
+     * - 空提取挂靠：提不出名字且兜底名也为空时，归到半小时内活跃过的标签；
+     *   池里没有才 Skip(no_info)。
      * - 一轮至多 1 主 + 1 副，多余的在这一层就不存在。
      */
     fun plan(
@@ -117,6 +125,9 @@ object Tagger {
         prevInput: FloatArray?,
         tags: List<TagRecord>,
         extractor: TagNameExtractor = RegexTagNameExtractor,
+        intent: String? = null,
+        properNounMatcher: ProperNounMatcher = RegexProperNounMatcher,
+        now: Long = System.currentTimeMillis(),
         mainMergeMin: Float = MAIN_MERGE_MIN,
         subMainMin: Float = SUB_MAIN_MIN,
         subExistingMin: Float = SUB_EXISTING_MIN,
@@ -136,6 +147,13 @@ object Tagger {
             return TagPlan(TagDecision.Skip(0f, "no_info"), SubDecision.None, mutated)
         }
 
+        // 闲聊门禁：管家判成闲聊、且没有英文技术词/生活实体 → 纯寒暄，不打标。
+        // intent 由调用方（TagMemoryService）经 IntentProvider 解析后传入；
+        // fail-open：解析失败当未知，不门禁。
+        if (intent == Intent.CHAT.id && properNounHits(inputText, properNounMatcher).isEmpty()) {
+            return TagPlan(TagDecision.Skip(0f, "chat_no_topic"), SubDecision.None, mutated)
+        }
+
         val mainName = extractor.extract(inputText)
         // 同名强制合并：候选词与现有标签名完全一致（忽略大小写）→ 直接归入老标签，跳过 embedding
         val sameNameTag = mainName?.let { name ->
@@ -150,7 +168,7 @@ object Tagger {
         val main = when {
             // 规则没抽到词不等于没话题：向量兜底 —— 够像就归入现有标签，
             // 否则用兜底名建名，不让这一轮彻底失忆
-            mainName == null -> planNoName(trimmed, best, query, extractor, mainMergeMin, maxTags, tags.size)
+            mainName == null -> planNoName(trimmed, best, query, extractor, tags, mainMergeMin, maxTags, tags.size, now)
             sameNameTag != null -> TagDecision.Assign(sameNameTag.id, 1.0f)
             overlapTag != null -> TagDecision.Assign(overlapTag.id, cosine(query, overlapTag.vector))
             best != null && cosine(query, best.vector) >= mainMergeMin ->
@@ -199,12 +217,22 @@ object Tagger {
         best: TagRecord?,
         query: FloatArray,
         extractor: TagNameExtractor,
+        tags: List<TagRecord>,
         mainMergeMin: Float,
         maxTags: Int,
         tagCount: Int,
+        now: Long,
     ): TagDecision {
         val fallback = extractor.fallbackName(trimmed)
-        if (fallback == null) return TagDecision.Skip(0f, "no_info")
+        if (fallback == null) {
+            // 提取为空不直接 Skip：半小时内归入过的标签优先挂靠，记忆不断档。
+            // 挂靠不设相似度门槛（「强行挂靠」），但池外/陈年标签不参与。
+            val recent = tags.filter {
+                it.status == "active" && it.lastSeenAt > 0 && now - it.lastSeenAt < RECENT_ATTACH_MS
+            }.maxByOrNull { it.lastSeenAt }
+            if (recent != null) return TagDecision.Assign(recent.id, cosine(query, recent.vector))
+            return TagDecision.Skip(0f, "no_info")
+        }
         if (tagCount >= maxTags) return TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)
         // 与现有标签够像 → 归入，内容留在老标签下；否则用兑底名新建
         return if (best != null && cosine(query, best.vector) >= mainMergeMin) {
