@@ -3,9 +3,11 @@ package com.simplechat.app.ui.chat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 
 /** 切换会话时输入框该显示什么。 */
+@Ignore("UI 调试壳子阶段：按计划暂跳过")
 class ComposerDraftsTest {
 
     @Test

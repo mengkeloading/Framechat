@@ -73,34 +73,12 @@ jobs:
       - name: 单元测试（Robolectric）
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.memory.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --tests "com.simplechat.app.ui.chat.TurnMessageMapperTest" --stacktrace --no-daemon 2>&1 | tee test-output.log
-          echo "GRADLE_EXIT=$?" >> test-output.log
+          ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.memory.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --tests "com.simplechat.app.ui.chat.TurnMessageMapperTest" --stacktrace --no-daemon
 
       - name: assembleDebug
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee assemble-output.log
-          echo "GRADLE_EXIT=$?" >> assemble-output.log
-
-      # 死前遗言：任何步骤失败时把 Gradle 输出打印到控制台
-      - name: 打印失败详情
-        if: failure()
-        run: |
-          echo "===== test-output.log（最后 150 行） ====="
-          tail -150 test-output.log 2>/dev/null || echo "(无)"
-          echo "===== assemble-output.log（最后 150 行） ====="
-          tail -150 assemble-output.log 2>/dev/null || echo "(无)"
-          echo "===== 测试报告 ====="
-          find app/build/reports/tests -name "*.html" -o -name "*.xml" 2>/dev/null | while read f; do
-            echo "--- $f ---"
-            head -200 "$f"
-          done
-          find app/build/test-results -name "*.xml" 2>/dev/null | while read f; do
-            echo "--- $f ---"
-            cat "$f"
-          done
+          ./gradlew assembleDebug --stacktrace
 
       # artifact 的 size 是压缩包，不是 APK 真实体积；这里打一遍
       - name: 记录 APK 真实体积
@@ -184,6 +162,4 @@ jobs:
           path: |
             android/app/build/reports/**
             android/build/reports/**
-            test-output.log
-            assemble-output.log
           if-no-files-found: ignore

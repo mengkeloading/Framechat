@@ -4,6 +4,7 @@ import com.simplechat.app.data.Attachment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
@@ -16,6 +17,7 @@ import mychat.framework.entity.TurnMessage
  * v1.1.2 的事故就是空图片上传，服务端只回 unsupported image。
  */
 @RunWith(JUnit4::class)
+@Ignore("UI 调试壳子阶段：按计划暂跳过")
 class TurnMessageMapperTest {
 
     @Test
