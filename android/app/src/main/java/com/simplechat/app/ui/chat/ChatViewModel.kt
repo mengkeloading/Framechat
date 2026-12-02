@@ -153,6 +153,14 @@ class ChatViewModel(
         repository.saveConversationWallpaper(id, wallpaper)
 
     val messages = mutableStateListOf<UiMessage>()
+
+    // ── UI 骨架 mock 状态（假数据，不接业务逻辑）──────────────
+    /** 假技能名（输入栏「模式切换」弹窗用）。 */
+    val skeletonSkills = listOf("深度思考", "联网搜索", "代码解读", "文档写作")
+    /** 假模型名（输入栏「模型选择」弹窗用）。 */
+    val skeletonModels = listOf("DeepSeek-V3", "DeepSeek-R1", "Claude Sonnet 4", "GPT-5")
+    /** 假思考档位（输入栏下方切换条用）。 */
+    val skeletonReasoningLevels = listOf("关闭", "低", "中", "高")
     internal val imageDrafts = mutableMapOf<String, String>()
 
     // SESSION 接缝：本轮的 turnId / degraded，A 侧（site1）生成，B 侧（site2）复用。

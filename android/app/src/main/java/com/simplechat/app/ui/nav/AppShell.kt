@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -147,13 +149,21 @@ private fun MemoryHomeScreen(variant: IconVariant, onMenu: () -> Unit) {
     }
 }
 
-/** 设置页的骨架：四项，点了进空白页。 */
+/** 设置页骨架：四个卡片入口，点了进占位页。 */
 @Composable
 private fun SettingsHomeScreen(onMenu: () -> Unit) {
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    val items = listOf("管家", "模块", "角色卡", "关于")
+    val items = listOf(
+        "数据管理" to AppIcons.Database,
+        "AI 供应商管理" to AppIcons.Server,
+        "通用设置" to AppIcons.Settings,
+        "拓展管理" to AppIcons.Sparkles,
+    )
     Box(Modifier.fillMaxSize().background(NavPalette.background())) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp)) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
                 text = "设置",
                 fontSize = NavType.title,
@@ -161,14 +171,23 @@ private fun SettingsHomeScreen(onMenu: () -> Unit) {
                 color = NavPalette.primaryText(),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            items.forEach { item ->
+            items.forEach { (item, icon) ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(NavPalette.secondary())
                         .clickable { opened = item }
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = NavPalette.accent(),
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(16.dp))
                     Text(
                         text = item,
                         fontSize = NavType.body,
@@ -237,6 +256,7 @@ internal object NavPalette {
     @Composable fun primaryText(): Color = colors().primaryText
     @Composable fun secondaryText(): Color = colors().secondaryText
     @Composable fun tertiaryText(): Color = colors().secondaryText.copy(alpha = 0.6f)
+    @Composable fun accent(): Color = colors().accent
 
     private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 }

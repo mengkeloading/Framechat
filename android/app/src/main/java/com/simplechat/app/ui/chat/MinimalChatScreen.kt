@@ -70,6 +70,9 @@ fun MinimalChatScreen(
             MinimalInputBar(
                 textFieldState = inputState,
                 isStreaming = vm.isStreaming,
+                skills = vm.skeletonSkills,
+                models = vm.skeletonModels,
+                reasoningLevels = vm.skeletonReasoningLevels,
                 onSend = {
                     val text = inputState.text.toString()
                     if (text.isNotBlank()) {
