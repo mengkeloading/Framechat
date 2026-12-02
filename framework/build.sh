@@ -116,5 +116,8 @@ echo "== 自测：双轨打标策略"
 echo "== 自测：归档精确召回"
 "$JAVA" -cp "$OUT:$STDLIB" mychat.framework.memory.LayeredRecallTestKt
 
+echo "== 自测：A 侧全链路沙盘"
+"$JAVA" -cp "$OUT:$STDLIB" mychat.framework.memory.AChainE2ETestKt
+
 echo "== 自测：压力（1000 标签 / 100 轮）"
 "$JAVA" -cp "$OUT:$STDLIB:$COROUTINES" mychat.framework.StressTestKt
