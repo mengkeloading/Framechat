@@ -44,6 +44,9 @@ interface MemoryStore {
 
     /** UI 设置页：手动触发某标签的 L0→L4 压缩。 */
     suspend fun triggerCompression(tagId: String)
+
+    /** 仅调试包用：清空全部标签（tags / message_tags / tag_links 一并删）。 */
+    suspend fun deleteAllTags()
 }
 
 /**

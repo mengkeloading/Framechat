@@ -555,6 +555,17 @@ class TagMemoryService(
         }
     }
 
+    /** 仅调试包：清空标签库（tags / message_tags / tag_links 一并删）。 */
+    override suspend fun deleteAllTags() {
+        runCatching {
+            tags.deleteAllTags()
+            messageTags?.clearAllMessageTags()
+            links?.clearAllLinks()
+        }.onFailure { error ->
+            log("mem:delete_all_tags error " + error.javaClass.simpleName)
+        }
+    }
+
     /**
      * 滑动窗口归档：把一整轮（user 原文 + 回复）归档为标签，返回标签名。
      *

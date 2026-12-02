@@ -219,4 +219,9 @@ class FakeMemoryStore : MemoryStore {
     override suspend fun triggerCompression(tagId: String) {
         compressed += tagId
     }
+
+    override suspend fun deleteAllTags() {
+        tags.clear()
+        compressed.clear()
+    }
 }

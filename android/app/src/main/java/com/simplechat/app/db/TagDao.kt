@@ -58,6 +58,9 @@ interface TagDao {
     @Query("SELECT * FROM tags ORDER BY createdAt")
     suspend fun all(): List<TagEntity>
 
+    @Query("DELETE FROM tags")
+    suspend fun deleteAllTags()
+
     @Query("SELECT COUNT(*) FROM tags")
     suspend fun count(): Int
 
@@ -204,6 +207,9 @@ interface MessageTagDao {
 
     @Query("DELETE FROM message_tags WHERE messageId = :messageId")
     suspend fun clearMessageTags(messageId: String)
+
+    @Query("DELETE FROM message_tags")
+    suspend fun clearAllMessageTags()
 }
 
 /** 标签共现的读写。 */
@@ -231,6 +237,9 @@ interface TagLinkDao {
 
     @Query("SELECT * FROM tag_links WHERE fromTag = :from ORDER BY coCount DESC")
     suspend fun linksOf(from: String): List<TagLinkEntity>
+
+    @Query("DELETE FROM tag_links")
+    suspend fun clearAllLinks()
 }
 
 /**

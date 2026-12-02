@@ -317,6 +317,13 @@ class ChatViewModel(
     val inputFolds = mutableStateMapOf<String, String>()
     val inputReports = mutableStateMapOf<String, mychat.framework.entity.InputReport>()
 
+    /**
+     * 调试壳子本轮快照：顶部状态栏与气泡细节的数据源。
+     * 发消息时刷新，进程重启即丢（调试信息不持久化）。
+     */
+    var debugTurn by mutableStateOf<DebugTurnState?>(null)
+        private set
+
     /** 标签列表（真实数据：MemoryStore.getAllTags 异步加载，加载完自动刷新 UI）。 */
     var tags by mutableStateOf<List<mychat.framework.entity.TagSummary>>(emptyList())
         private set
@@ -367,7 +374,21 @@ class ChatViewModel(
         send(original.content)
     }
 
-    /** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。查询失败降级为空列表。 */
+    /**
+ * 调试壳子本轮快照：顶部状态栏与气泡细节的数据源。
+ */
+@Immutable
+data class DebugTurnState(
+    val butlerId: String,
+    val butlerMode: String,
+    val skillId: String?,
+    val confidence: Float?,
+    val recallBlock: String?,
+    val userText: String,
+    val hookText: String?,
+)
+
+/** 异步加载标签列表：Room 查询在自身调度器执行，不阻塞主线程。查询失败降级为空列表。 */
     fun loadTags() {
         viewModelScope.launch {
             tagsLoading = true
@@ -390,6 +411,19 @@ class ChatViewModel(
             loadTags()
             compressingTagId = null
             compressionToastEvents.emit(R.string.compression_done_toast)
+        }
+    }
+
+    /** 调试壳子：切换管家模式（极速/智能/单核/双核/关闭），设置流回写后 UI 自动刷新。 */
+    fun setButlerMode(mode: String) {
+        viewModelScope.launch { settingsStore.setButlerMode(mode) }
+    }
+
+    /** 调试壳子：清空标签库（仅 debug 包可见该按钮）。 */
+    fun clearTagLibrary() {
+        viewModelScope.launch {
+            tagMemory?.deleteAllTags()
+            loadTags()
         }
     }
 
@@ -1118,6 +1152,7 @@ class ChatViewModel(
                 pendingExpandBlock = null
                 pendingSelected = emptySet()
                 pendingRouteScore = null
+                debugTurn = null
                 var localReply: String? = null
                 var memoryTurn: mychat.framework.memory.MemoryTurn? = null
                 var hookReport: mychat.framework.entity.InputReport? = null
@@ -1253,6 +1288,15 @@ class ChatViewModel(
                         null
                     }
                     val hookText = translated ?: text
+                    debugTurn = DebugTurnState(
+                        butlerId = stored.butlerId,
+                        butlerMode = stored.butlerMode,
+                        skillId = selected.firstOrNull(),
+                        confidence = prepared.bestScore,
+                        recallBlock = recallBlock,
+                        userText = text,
+                        hookText = hookText.takeIf { it != text },
+                    )
                     if (BuildConfig.DEBUG) {
                         val line = if (translated != null) {
                             "translate:run profile=" + profileNow.role.isNotBlank() +
