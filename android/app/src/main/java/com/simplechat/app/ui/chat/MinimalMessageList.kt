@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -45,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -61,19 +59,14 @@ private fun toast(context: Context, text: String) {
     Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 }
 
-/** 泄漏标记：改写/剥离链路没兜住的内部标记漏进了正文。 */
-private fun isLeaked(content: String): Boolean = content.contains("[[!")
-
 /**
  * 骨架消息列表：用户靠右、助手靠左的气泡流。
  * 助手消息顶部有「已深度思考」折叠区（展开是浅色 Surface + 左侧 2dp 竖线），
  * 气泡底部带悬浮操作栏（复制 / 撤回 / 重新生成 / 分享 / 朗读）。
- * 调试壳子：用户气泡可看改写详情，助手气泡可看被剥离内容，泄漏标记红底高亮。
  */
 @Composable
 fun MinimalMessageList(
     messages: List<UiMessage>,
-    debugTurn: DebugTurnState? = null,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -95,7 +88,7 @@ fun MinimalMessageList(
             val safe = runCatching { message.renderSafe() }.getOrNull()
             when {
                 safe == null -> CorruptedMessageCard()
-                message.role == MessageRole.USER -> UserBubble(message, debugTurn)
+                message.role == MessageRole.USER -> UserBubble(message)
                 else -> AssistantBubble(message)
             }
         }
@@ -140,14 +133,9 @@ private fun BubbleActionBar(actions: List<Pair<ImageVector, String>>) {
     }
 }
 
-/** 用户气泡：靠右、主色背景；底部复制 / 撤回；本轮有改写时多一个「查看改写详情」。 */
+/** 用户气泡：靠右、主色背景；底部复制 / 撤回。 */
 @Composable
-private fun UserBubble(message: UiMessage, debugTurn: DebugTurnState?) {
-    val rewritten = debugTurn?.let { turn ->
-        turn.hookText?.takeIf { hookText -> hookText != turn.userText }
-    }
-    var showDetail by remember(message.id) { mutableStateOf(false) }
-    val leaked = isLeaked(message.content)
+private fun UserBubble(message: UiMessage) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -155,87 +143,24 @@ private fun UserBubble(message: UiMessage, debugTurn: DebugTurnState?) {
         Card(
             modifier = Modifier.fillMaxWidth(0.78f),
             shape = BubbleShapeOut,
-            colors = CardDefaults.cardColors(
-                containerColor = if (leaked) {
-                    Color(0xFFB71C1C)
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-            ),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text(
                     text = message.content,
-                    color = if (leaked) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(top = 8.dp),
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
                 )
-                if (rewritten != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        androidx.compose.material3.TextButton(
-                            onClick = { showDetail = true },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        ) {
-                            Text("🔍 查看改写详情", style = MaterialTheme.typography.labelSmall)
-                        }
-                        BubbleActionBar(
-                            actions = listOf(
-                                Icons.Default.ContentCopy to "已复制",
-                                Icons.Default.Undo to "已撤回",
-                            ),
-                        )
-                    }
-                } else {
-                    BubbleActionBar(
-                        actions = listOf(
-                            Icons.Default.ContentCopy to "已复制",
-                            Icons.Default.Undo to "已撤回",
-                        ),
-                    )
-                }
+                BubbleActionBar(
+                    actions = listOf(
+                        Icons.Default.ContentCopy to "已复制",
+                        Icons.Default.Undo to "已撤回",
+                    ),
+                )
             }
-        }
-        if (rewritten != null && showDetail) {
-            AlertDialog(
-                onDismissRequest = { showDetail = false },
-                title = { Text("改写详情") },
-                text = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("原话", style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                text = debugTurn!!.userText,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
-                                    .padding(8.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("改写后", style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                text = rewritten,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small)
-                                    .padding(8.dp),
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = { showDetail = false }) {
-                        Text("关闭")
-                    }
-                },
-            )
         }
     }
 }
@@ -296,27 +221,12 @@ private fun AssistantBubble(message: UiMessage) {
                 }
             }
         }
-        val leaked = isLeaked(message.content)
         if (message.content.isNotBlank()) {
-            if (leaked) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = BubbleShapeOut,
-                    color = Color(0x33B71C1C),
-                ) {
-                    MarkdownWithMath(
-                        content = message.content,
-                        streaming = message.streaming,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                }
-            } else {
-                MarkdownWithMath(
-                    content = message.content,
-                    streaming = message.streaming,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            MarkdownWithMath(
+                content = message.content,
+                streaming = message.streaming,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         (message.notice as? Notice.OutputFallback)?.let {
             Text(
@@ -326,25 +236,17 @@ private fun AssistantBubble(message: UiMessage) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        val foldText = buildFoldText(message)
-        if (foldText != null) {
-            var foldExpanded by remember(message.id) { mutableStateOf(false) }
-            Surface(
+        if (message.originalContent != null && message.originalContent != message.content) {
+            var originalExpanded by remember(message.id) { mutableStateOf(false) }
+            Text(
+                text = if (originalExpanded) message.originalContent!! else stringResource(R.string.view_original_answer),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { foldExpanded = !foldExpanded }
-                    .padding(top = 6.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.small,
-            ) {
-                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(
-                        text = if (foldExpanded) foldText else "⚠️ 有折叠内容，点击展开",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+                    .clickable { originalExpanded = !originalExpanded }
+                    .padding(top = 4.dp),
+            )
         }
         BubbleActionBar(
             actions = listOf(
@@ -355,20 +257,6 @@ private fun AssistantBubble(message: UiMessage) {
             ),
         )
     }
-}
-
-/** 折叠条正文：HIDE 剥离的原文 + 失败工具块的报错信息。无内容返回 null。 */
-private fun buildFoldText(message: UiMessage): String? {
-    val parts = mutableListOf<String>()
-    message.originalContent?.takeIf { it != message.content }?.let { parts += it }
-    message.timeline.forEach { block ->
-        when (block) {
-            is ReplyBlock.SearchResult -> if (block.failed) parts += "搜索失败（工具 ${block.kind}）"
-            is ReplyBlock.FetchResult -> if (block.failed) parts += "阅读失败：${block.url}"
-            else -> Unit
-        }
-    }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString("\n---\n")
 }
 
 /** 展开区里的工具卡片：搜索 / 浏览网页 / 调用工具等调用记录。死内容先折叠成占位行，点击展开。 */

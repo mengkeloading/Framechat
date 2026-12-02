@@ -71,8 +71,17 @@ jobs:
 
       - name: assembleDebug
         run: |
+          echo "开始编译..."
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          set +e
+          ./gradlew assembleDebug --stacktrace --console=plain > assemble-debug.log 2>&1
+          CODE=$?
+          set -e
+          echo "== Kotlin 编译错误（e: 行）=="
+          grep -E "^e: |^FAILURE:|^What went wrong" assemble-debug.log || true
+          echo "== 日志末尾 80 行 =="
+          tail -n 80 assemble-debug.log
+          exit $CODE
 
       # artifact 的 size 是压缩包，不是 APK 真实体积；这里打一遍
       - name: 记录 APK 真实体积
@@ -156,4 +165,5 @@ jobs:
           path: |
             android/app/build/reports/**
             android/build/reports/**
+            android/assemble-debug.log
           if-no-files-found: ignore

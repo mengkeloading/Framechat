@@ -4,7 +4,6 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +22,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +54,7 @@ private enum class SkeletonPanel { SKILLS, MODELS, SETTINGS, ATTACHMENTS }
 /**
  * 骨架输入栏（DeepSeek 式，两层结构）：
  * 外层圆角 Surface（surfaceVariant + 浅阴影）；上层输入区（附件 / 文本 / 发送），
- * 下层工具栏（技能路由下拉 / 技能 / 模型 在左，对话设置 在右）。
- * 技能路由下拉接真实设置（setButlerMode 持久化），其余面板仍是假数据，点了给 Toast。
+ * 下层工具栏（技能 / 模型 在左，对话设置 在右）。所有弹窗都是假数据，点了给 Toast。
  */
 @Composable
 fun MinimalInputBar(
@@ -67,15 +63,12 @@ fun MinimalInputBar(
     skills: List<String>,
     models: List<String>,
     reasoningLevels: List<String>,
-    butlerMode: String,
-    onButlerModeChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var panel by remember { mutableStateOf<SkeletonPanel?>(null) }
-    var modeMenu by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         panel?.let { kind ->
             SkeletonPanelCard(
@@ -96,38 +89,6 @@ fun MinimalInputBar(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box {
-                        IconButton(onClick = { modeMenu = true }) {
-                            Icon(
-                                Icons.Default.SmartToy,
-                                contentDescription = "技能路由",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = butlerModeName(butlerMode),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
-                            )
-                        }
-                        DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                            ButlerModeOption("智能·本地向量（推荐）", butlerMode == "local_vector") {
-                                modeMenu = false; onButlerModeChange("local_vector")
-                            }
-                            ButlerModeOption("极速·离线正则", butlerMode == "regex") {
-                                modeMenu = false; onButlerModeChange("regex")
-                            }
-                            ButlerModeOption("单核·在线大模型兼职", butlerMode == "online_single") {
-                                modeMenu = false; onButlerModeChange("online_single")
-                            }
-                            ButlerModeOption("双核·小模型专选", butlerMode == "online_dual") {
-                                modeMenu = false; onButlerModeChange("online_dual")
-                            }
-                            ButlerModeOption("关闭", butlerMode == "none") {
-                                modeMenu = false; onButlerModeChange("none")
-                            }
-                        }
-                    }
                     IconButton(onClick = { panel = SkeletonPanel.SKILLS }) {
                         Icon(Icons.Default.Build, contentDescription = "技能", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -187,20 +148,6 @@ fun MinimalInputBar(
             }
         }
     }
-}
-
-/** 技能路由下拉项：当前模式打勾，选中即持久化切换。 */
-@Composable
-private fun ButlerModeOption(text: String, selected: Boolean, onPick: () -> Unit) {
-    DropdownMenuItem(
-        text = {
-            Text(
-                text = if (selected) "✓ $text" else text,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        },
-        onClick = onPick,
-    )
 }
 
 /** 输入栏上方的假面板：圆角卡片，选项点了 Toast 后收起。 */
