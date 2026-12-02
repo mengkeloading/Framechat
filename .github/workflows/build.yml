@@ -75,6 +75,25 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.memory.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --tests "com.simplechat.app.ui.chat.TurnMessageMapperTest" --stacktrace --no-daemon
 
+      # 死前遗言：测试失败时把报告内容强行打印到控制台
+      - name: 打印测试失败详情
+        if: failure()
+        run: |
+          echo "===== 测试失败详情 ====="
+          find app/build/reports/tests -name "*.html" -o -name "*.xml" | while read f; do
+            echo "--- $f ---"
+            head -200 "$f"
+          done
+          find app/build/test-results -name "*.xml" | while read f; do
+            echo "--- $f ---"
+            cat "$f"
+          done
+          echo "===== 编译错误（如果有） ====="
+          find app/build/reports -name "*.log" | while read f; do
+            echo "--- $f ---"
+            tail -100 "$f"
+          done
+
       - name: assembleDebug
         run: |
           chmod +x gradlew
