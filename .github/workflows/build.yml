@@ -76,12 +76,20 @@ jobs:
           ./gradlew testDebugUnitTest --tests "com.simplechat.app.db.*" --tests "com.simplechat.app.hook.*" --tests "com.simplechat.app.memory.*" --tests "com.simplechat.app.ui.chat.ComposerDraftsTest" --tests "com.simplechat.app.data.ProfileStoreTest" --tests "com.simplechat.app.data.AtomSwitchTest" --tests "com.simplechat.app.ui.chat.TurnMessageMapperTest" --stacktrace --no-daemon 2>&1 | tee test-output.log
           echo "GRADLE_EXIT=$?" >> test-output.log
 
-      # 死前遗言：测试失败时把报告内容强行打印到控制台
-      - name: 打印测试失败详情
+      - name: assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee assemble-output.log
+          echo "GRADLE_EXIT=$?" >> assemble-output.log
+
+      # 死前遗言：任何步骤失败时把 Gradle 输出打印到控制台
+      - name: 打印失败详情
         if: failure()
         run: |
-          echo "===== Gradle 输出（最后 150 行） ====="
-          tail -150 test-output.log
+          echo "===== test-output.log（最后 150 行） ====="
+          tail -150 test-output.log 2>/dev/null || echo "(无)"
+          echo "===== assemble-output.log（最后 150 行） ====="
+          tail -150 assemble-output.log 2>/dev/null || echo "(无)"
           echo "===== 测试报告 ====="
           find app/build/reports/tests -name "*.html" -o -name "*.xml" 2>/dev/null | while read f; do
             echo "--- $f ---"
@@ -91,11 +99,6 @@ jobs:
             echo "--- $f ---"
             cat "$f"
           done
-
-      - name: assembleDebug
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
 
       # artifact 的 size 是压缩包，不是 APK 真实体积；这里打一遍
       - name: 记录 APK 真实体积
@@ -179,4 +182,6 @@ jobs:
           path: |
             android/app/build/reports/**
             android/build/reports/**
+            test-output.log
+            assemble-output.log
           if-no-files-found: ignore
