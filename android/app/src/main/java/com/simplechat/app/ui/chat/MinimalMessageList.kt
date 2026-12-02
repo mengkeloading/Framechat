@@ -5,22 +5,25 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -31,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +60,8 @@ private fun toast(context: Context, text: String) {
 
 /**
  * 骨架消息列表：用户靠右、助手靠左的气泡流。
- * 每条可展开折叠（处理详情 / 思考过程 + 工具卡片），底部带悬浮操作栏。
+ * 助手消息顶部有「已深度思考」折叠区（展开是浅色 Surface + 左侧 2dp 竖线），
+ * 气泡底部带悬浮操作栏（复制 / 撤回 / 重新生成 / 分享 / 朗读）。
  */
 @Composable
 fun MinimalMessageList(
@@ -113,15 +118,11 @@ private fun CorruptedMessageCard() {
 /** 气泡底部悬浮操作栏：一排小图标，点击给 Toast。 */
 @Composable
 private fun BubbleActionBar(actions: List<Pair<ImageVector, String>>) {
-    if (actions.isEmpty()) return
-    HorizontalDivider(
-        modifier = Modifier.padding(top = 8.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-    )
     val context = LocalContext.current
+    if (actions.isEmpty()) return
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-        horizontalArrangement = Arrangement.Start,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         actions.forEach { (icon, message) ->
             IconButton(onClick = { toast(context, message) }) {
@@ -131,11 +132,9 @@ private fun BubbleActionBar(actions: List<Pair<ImageVector, String>>) {
     }
 }
 
-/** 用户气泡：靠右、主色背景；有处理详情可展开，底部复制 / 撤回。 */
+/** 用户气泡：靠右、主色背景；底部复制 / 撤回。 */
 @Composable
 private fun UserBubble(message: UiMessage) {
-    val hasReport = !message.originalContent.isNullOrBlank()
-    var expanded by remember(message.id) { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -146,53 +145,18 @@ private fun UserBubble(message: UiMessage) {
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         ) {
             Column(Modifier.padding(12.dp)) {
-                if (hasReport) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (expanded) "折叠处理详情" else "展开处理详情",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Text(
-                            text = "处理详情",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                        )
-                    }
-                    Text(
-                        text = message.content,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    AnimatedVisibility(visible = expanded) {
-                        Column {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
-                            )
-                            Text(
-                                text = message.originalContent!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = message.content,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                Text(
+                    text = message.content,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+                )
                 BubbleActionBar(
                     actions = listOf(
-                        Icons.Filled.ContentCopy to "已复制",
-                        Icons.Filled.Undo to "已撤回",
+                        Icons.Default.ContentCopy to "已复制",
+                        Icons.Default.Undo to "已撤回",
                     ),
                 )
             }
@@ -200,75 +164,81 @@ private fun UserBubble(message: UiMessage) {
     }
 }
 
-/** 助手气泡：靠左、浅灰背景；有思考 / 工具块可展开，底部复制 / 朗读 / 重新生成 / 分享。 */
+/** 助手气泡：靠左、无背景；顶部「已深度思考」折叠区，底部复制 / 重新生成 / 分享 / 朗读。 */
 @Composable
 private fun AssistantBubble(message: UiMessage) {
     val hasDetails = !message.reasoning.isNullOrBlank() || message.timeline.isNotEmpty()
-    var expanded by remember(message.id) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Card(
-            modifier = Modifier.fillMaxWidth(0.88f),
-            shape = BubbleShapeOut,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                if (hasDetails) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (expanded) "折叠思考过程" else "展开思考过程",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Text(
-                            text = "思考与工具",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    AnimatedVisibility(visible = expanded) {
-                        Column {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
-                            )
-                            message.reasoning?.takeIf { it.isNotBlank() }?.let { thinking ->
-                                Text(
-                                    text = thinking,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            message.timeline.forEach { block -> ToolCard(block) }
-                        }
-                    }
-                }
-                if (message.content.isNotBlank()) {
-                    MarkdownWithMath(
-                        content = message.content,
-                        streaming = message.streaming,
-                        modifier = Modifier.fillMaxWidth(),
+        if (hasDetails) {
+            var expanded by remember(message.id) { mutableStateOf(false) }
+            Column(Modifier.padding(start = 4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (expanded) "折叠思考过程" else "展开思考过程",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "已深度思考",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 }
-                BubbleActionBar(
-                    actions = listOf(
-                        Icons.Filled.ContentCopy to "已复制",
-                        Icons.Filled.VolumeUp to "开始朗读",
-                        Icons.Filled.Refresh to "已重新生成",
-                        Icons.Filled.Share to "分享链接已复制",
-                    ),
-                )
+                AnimatedVisibility(visible = expanded) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        )
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                message.reasoning?.takeIf { it.isNotBlank() }?.let { thinking ->
+                                    Text(
+                                        text = thinking,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                message.timeline.forEach { block -> ToolCard(block) }
+                            }
+                        }
+                    }
+                }
             }
         }
+        if (message.content.isNotBlank()) {
+            MarkdownWithMath(
+                content = message.content,
+                streaming = message.streaming,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        BubbleActionBar(
+            actions = listOf(
+                Icons.Default.ContentCopy to "已复制",
+                Icons.Default.Refresh to "已重新生成",
+                Icons.Default.Share to "分享链接已复制",
+                Icons.Default.VolumeUp to "开始朗读",
+            ),
+        )
     }
 }
 
-/** 展开区里的工具卡片：搜索 / 浏览网页 / 读取链接等调用记录。 */
+/** 展开区里的工具卡片：搜索 / 浏览网页 / 调用工具等调用记录。 */
 @Composable
 private fun ToolCard(block: ReplyBlock) {
     val (title, body) = when (block) {

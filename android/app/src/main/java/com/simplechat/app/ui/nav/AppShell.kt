@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -149,7 +150,7 @@ private fun MemoryHomeScreen(variant: IconVariant, onMenu: () -> Unit) {
     }
 }
 
-/** 设置页骨架：四个卡片入口，点了进占位页。 */
+/** 设置页骨架：四个 ListItem 入口，点了进占位页。 */
 @Composable
 private fun SettingsHomeScreen(onMenu: () -> Unit) {
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -159,45 +160,32 @@ private fun SettingsHomeScreen(onMenu: () -> Unit) {
         "通用设置" to AppIcons.Settings,
         "拓展管理" to AppIcons.Sparkles,
     )
-    Box(Modifier.fillMaxSize().background(NavPalette.background())) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "设置",
-                fontSize = NavType.title,
-                fontWeight = FontWeight.SemiBold,
-                color = NavPalette.primaryText(),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            items.forEach { (item, icon) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(NavPalette.secondary())
-                        .clickable { opened = item }
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(NavPalette.background())) {
+        Text(
+            text = "设置",
+            fontSize = NavType.title,
+            fontWeight = FontWeight.SemiBold,
+            color = NavPalette.primaryText(),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        items.forEach { (item, icon) ->
+            ListItem(
+                headlineContent = { Text(item, fontSize = NavType.body, color = NavPalette.primaryText()) },
+                leadingContent = {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = NavPalette.accent(),
+                        tint = NavPalette.primaryText(),
                         modifier = Modifier.size(22.dp),
                     )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        text = item,
-                        fontSize = NavType.body,
-                        color = NavPalette.primaryText(),
-                        modifier = Modifier.weight(1f),
-                    )
+                },
+                trailingContent = {
                     Text(text = "›", fontSize = NavType.body, color = NavPalette.tertiaryText())
-                }
-            }
+                },
+                modifier = Modifier.clickable { opened = item }.padding(horizontal = 20.dp),
+            )
         }
+    }
         if (opened != null) {
             // 空白页：先占位，内容后面做
             Box(
@@ -215,7 +203,6 @@ private fun SettingsHomeScreen(onMenu: () -> Unit) {
             }
         }
         DrawerHandle(onOpen = onMenu)
-    }
 }
 
 /**

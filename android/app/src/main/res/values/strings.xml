@@ -767,7 +767,7 @@
     <string name="topbar_new_chat">新建对话</string>
 
     <!-- ── 空态（EmptyState.kt） ─────────────────────────────── -->
-    <string name="empty_greeting">一起对话，开始创作吧</string>
+    <string name="empty_greeting">有什么我可以帮你的吗？</string>
 
     <!-- ==== 来自 g4 组 ==== -->
 <!-- ── 侧拉抽屉（历史） ─────────────────────────────── -->
