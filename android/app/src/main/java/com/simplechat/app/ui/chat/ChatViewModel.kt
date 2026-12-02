@@ -2250,6 +2250,47 @@ class ChatViewModel(
         }
     }
 
+    /* ── 调试控制台（Dev Console）── */
+
+    /** 最近一轮发给模型的完整 messages 快照。 */
+    var lastRequestPrompt by mutableStateOf("")
+        private set
+
+    /** 记忆库全量转储文本。 */
+    var memoryDumpText by mutableStateOf<String?>(null)
+        private set
+
+    /** 查看当前记忆库：全量标签状态进 Dialog。 */
+    fun debugShowMemory() {
+        val dump = memoryDump ?: run {
+            memoryDumpText = "没有可用的记忆视图"
+            return
+        }
+        viewModelScope.launch {
+            memoryDumpText = runCatching { dump() }.getOrElse {
+                "读取记忆失败：" + it.javaClass.simpleName
+            }
+        }
+    }
+
+    /** 强制触发压缩整理。 */
+    fun debugForceConsolidate() = runDebugCompress()
+
+    /** 清空全部记忆。 */
+    fun debugClearMemory() {
+        viewModelScope.launch {
+            runCatching { tagMemory?.deleteAllTags() }
+            tags = emptyList()
+            memoryDumpText = null
+        }
+    }
+
+    /** 最近一轮 InputReport 转字符串（数据回显）。 */
+    fun debugInputReports(): List<String> = inputReports.values.toList().map { it.toString() }
+
+    /** 最近 OutputReport 转字符串（数据回显）。 */
+    fun debugOutputReports(): List<String> = outputReports.map { it.second.toString() }
+
     /** DEBUG 命令：立刻强制整理一次记忆，把结果当一条回复贴出来。 */
     private fun runDebugCompress() {
         val c = consolidator
@@ -3143,6 +3184,8 @@ class ChatViewModel(
                     ) { history, offer, onOutput ->
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
+                        debugLastPrompt = (outgoing + history.chat)
+                            .joinToString("\n\n") { it.role + ": " + it.content }
                         chatApi.streamChat(
                         apiStyle = selectedApiStyle,
                         baseUrl = route.baseUrl.ifBlank { routeProvider.defaultBaseUrl },

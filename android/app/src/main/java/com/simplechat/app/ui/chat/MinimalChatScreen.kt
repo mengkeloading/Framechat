@@ -7,16 +7,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberModalNavigationDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -37,6 +44,12 @@ fun MinimalChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val inputState = remember { TextFieldState() }
+    val debugDrawerState = rememberModalNavigationDrawerState(initialValue = DrawerValue.Closed)
+    ModalNavigationDrawer(
+        drawerState = debugDrawerState,
+        gesturesEnabled = false,
+        drawerContent = { DebugConsolePanel(vm, onDismissRequest = { debugDrawerState.close() }) },
+    ) {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -48,6 +61,9 @@ fun MinimalChatScreen(
                     }
                     IconButton(onClick = onOpenDrawer) {
                         Icon(imageVector = Icons.Filled.Menu, contentDescription = "菜单")
+                    }
+                    TextButton(onClick = { debugDrawerState.open() }) {
+                        Text("调试")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -83,5 +99,6 @@ fun MinimalChatScreen(
                 onStop = { vm.stop() },
             )
         }
+    }
     }
 }
