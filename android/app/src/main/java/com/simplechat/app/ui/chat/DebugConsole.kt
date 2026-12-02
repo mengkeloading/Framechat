@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import mychat.framework.butler.DualModelRouter
 import mychat.framework.butler.LocalVectorRouter
 import mychat.framework.butler.RegexRouter
@@ -109,7 +110,6 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
                     Text(line, style = MaterialTheme.typography.bodySmall)
                 }
             }
-    }
 
     if (showMemory) {
         DebugTextDialog(
@@ -167,16 +167,18 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun DebugTextDialog(title: String, text: String, onDismissRequest: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        title = { Text(title) },
-        text = {
-            Column(modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                Text(text, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = {
+    Dialog(onDismissRequest = onDismissRequest) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(text, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onDismissRequest) { Text("关闭") }
-        },
-    )
+        }
+    }
 }

@@ -18,15 +18,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberModalNavigationDrawerState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import kotlinx.coroutines.launch
 
 /**
  * 极简聊天页：只读 ChatViewModel 的公开状态，渲染消息流 + 输入栏。
@@ -44,11 +46,14 @@ fun MinimalChatScreen(
     modifier: Modifier = Modifier,
 ) {
     val inputState = remember { TextFieldState() }
-    val debugDrawerState = rememberModalNavigationDrawerState(initialValue = DrawerValue.Closed)
+    val debugDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val debugScope = rememberCoroutineScope()
     ModalNavigationDrawer(
         drawerState = debugDrawerState,
         gesturesEnabled = false,
-        drawerContent = { DebugConsolePanel(vm, onDismissRequest = { debugDrawerState.close() }) },
+        drawerContent = {
+            DebugConsolePanel(vm, onDismissRequest = { debugScope.launch { debugDrawerState.close() } })
+        },
     ) {
     Scaffold(
         modifier = modifier,
@@ -62,7 +67,7 @@ fun MinimalChatScreen(
                     IconButton(onClick = onOpenDrawer) {
                         Icon(imageVector = Icons.Filled.Menu, contentDescription = "菜单")
                     }
-                    TextButton(onClick = { debugDrawerState.open() }) {
+                    TextButton(onClick = { debugScope.launch { debugDrawerState.open() } }) {
                         Text("调试")
                     }
                 },

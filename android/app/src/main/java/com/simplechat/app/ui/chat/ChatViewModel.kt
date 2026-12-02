@@ -3184,7 +3184,7 @@ class ChatViewModel(
                     ) { history, offer, onOutput ->
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
-                        debugLastPrompt = (outgoing + history.chat)
+                        lastRequestPrompt = (outgoing + history.chat)
                             .joinToString("\n\n") { it.role + ": " + it.content }
                         chatApi.streamChat(
                         apiStyle = selectedApiStyle,
