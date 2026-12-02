@@ -415,11 +415,6 @@ class ChatViewModel(
         }
     }
 
-    /** 调试壳子：切换管家模式（极速/智能/单核/双核/关闭），设置流回写后 UI 自动刷新。 */
-    fun setButlerMode(mode: String) {
-        viewModelScope.launch { settingsStore.setButlerMode(mode) }
-    }
-
     /** 调试壳子：清空标签库（仅 debug 包可见该按钮）。 */
     fun clearTagLibrary() {
         viewModelScope.launch {
