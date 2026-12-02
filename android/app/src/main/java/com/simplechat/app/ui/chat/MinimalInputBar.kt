@@ -115,6 +115,11 @@ fun MinimalInputBar(
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        onKeyboardAction = {
+                            if (textFieldState.text.isNotBlank()) {
+                                if (isStreaming) onStop() else onSend()
+                            }
+                        },
                         decorator = { innerTextField ->
                             if (textFieldState.text.isEmpty()) {
                                 Text(

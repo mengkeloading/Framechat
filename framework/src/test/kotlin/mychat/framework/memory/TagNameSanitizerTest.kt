@@ -25,6 +25,7 @@ fun main() {
     fallbackTests()
     fitTests()
     decideIntegrationTests()
+    blacklistTests()
 
     if (failures.isEmpty()) {
         println("PASS $passed / $passed")
@@ -91,6 +92,17 @@ private fun fitTests() {
     eq("超长截到 15 字", 15, TagNameSanitizer.fit("一二三四五六七八九十多余的继续写").length)
     eq("恰好 15 字不动", "一二三四五六七八九十X", TagNameSanitizer.fit("一二三四五六七八九十X"))
     eq("extract 同样截断", "KotlinCoroutin…", TagNameSanitizer.extract("KotlinCoroutinesFlowCollector"))
+}
+
+/** 时间词与疑问词：整句含时间词不建标；候选含疑问词 Skip。 */
+private fun blacklistTests() {
+    println("== 时间词/疑问词黑名单")
+    eq("上个月聊了啥 → null", null, TagNameSanitizer.extract("上个月我跟你聊了啥"))
+    eq("兜底也不建时间词标签", null, TagNameSanitizer.fallbackName("上个月我跟你聊了啥", 6))
+    eq("昨天怎么样 → null", null, TagNameSanitizer.extract("昨天怎么样"))
+    eq("刚才说了啥 → null", null, TagNameSanitizer.extract("刚才说了啥"))
+    eq("聊啥呢 → null", null, TagNameSanitizer.extract("聊啥呢"))
+    eq("正常话题不受影响", "Kotlin", TagNameSanitizer.extract("我想学 Kotlin"))
 }
 
 /** plan 集成：只传原文本；null 直接 Skip。 */
