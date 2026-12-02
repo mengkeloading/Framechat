@@ -122,5 +122,8 @@ echo "== 自测：A 侧全链路沙盘"
 echo "== 自测：A 侧真实数据回放"
 "$JAVA" -Dmychat.repoRoot="$ROOT/.." -cp "$OUT:$STDLIB" mychat.framework.memory.RealDataReplayTestKt
 
+echo "== 自测：三重数据形态链路测试"
+"$JAVA" -Dmychat.repoRoot="$ROOT/.." -cp "$OUT:$STDLIB:$COROUTINES" mychat.framework.TripleChainTestKt
+
 echo "== 自测：压力（1000 标签 / 100 轮）"
 "$JAVA" -cp "$OUT:$STDLIB:$COROUTINES" mychat.framework.StressTestKt
