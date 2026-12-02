@@ -1116,11 +1116,51 @@ class ChatViewModel(
                 var hookReport: mychat.framework.entity.InputReport? = null
                 var recallHit = false
                 var memoryBlock: String? = null
-                if (stored.enabledModules.isEmpty() && stored.memoryEnabled && tagMemory != null) {
-                    // 记忆目前挂在 A 钩子的注入块上，没有模块就没有注入机会
-                    com.simplechat.app.log.UsageLog.record("mem:off reason=no_modules")
+                // 本轮的记忆快照：检索与打标共用，本轮新建的标签不参与本轮召回。
+                // 记忆是底层设施：不启用技能模块也要召回并注入（此前挂在钩子 A 的
+                // 注入块上，没模块就整轮跳过 —— 闲聊召不回任何历史，与设计初衷相悖）。
+                memoryTurn = if (stored.memoryEnabled) {
+                    // 会话创建时间决定「最近原文」给不给：同会话内摘要本来就是最新的
+                    val startedAt = currentConversationId
+                        ?.let { id -> repository.findConversation(id)?.createdAt }
+                        ?: 0L
+                    tagMemory?.begin(text, startedAt)
+                } else {
+                    null
                 }
-                if (stored.enabledModules.isNotEmpty()) {
+                val recallBlock = memoryTurn?.recallBlock()
+                recallHit = recallBlock != null
+                // 目录在召回之前：先告诉模型"有哪些话题"，再说"这次想起哪个"
+                val directoryBlock = memoryDirectory?.list()?.let {
+                    mychat.framework.memory.DirectoryFormatter.format(it)
+                }
+                // 上一轮模型点名要的展开：放在回忆之后、类型之前
+                val expandBlock = if (pendingExpands.isEmpty()) {
+                    null
+                } else {
+                    val asked = pendingExpands
+                    pendingExpands = emptyList()
+                    val hits = asked.mapNotNull { name ->
+                        runCatching { expandResolver?.resolve(name) }.getOrNull()
+                    }
+                    expandResolver?.format(hits)
+                }
+                memoryBlock = mychat.framework.memory.MemoryInjection.compose(
+                    directoryBlock, recallBlock, expandBlock,
+                )
+                if (BuildConfig.DEBUG && (directoryBlock != null || recallBlock != null)) {
+                    com.simplechat.app.log.UsageLog.record(
+                        "memory:inject dir=" + (directoryBlock != null) +
+                            " recall=" + (recallBlock != null) +
+                            " len=" + (memoryBlock?.length ?: 0)
+                    )
+                }
+                if (stored.enabledModules.isEmpty()) {
+                    // 没有模块：钩子 A 整个跳过，记忆块直接作为系统注入块进请求
+                    if (stored.memoryEnabled && !memoryBlock.isNullOrBlank()) {
+                        pendingHookExtra = memoryBlock
+                    }
+                } else {
                     currentTurnId = sessionState?.nextTurnId(conversationId)
                     currentDegraded = circuitBreaker?.isDegraded(conversationId) ?: false
                     if (currentDegraded) {
@@ -1213,43 +1253,7 @@ class ChatViewModel(
                             )
                         }
                     }
-                    // 本轮的记忆快照：检索与打标共用，本轮新建的标签不参与本轮召回
-                    memoryTurn = if (stored.memoryEnabled) {
-                        // 会话创建时间决定「最近原文」给不给：同会话内摘要本来就是最新的
-                        val startedAt = currentConversationId
-                            ?.let { id -> repository.findConversation(id)?.createdAt }
-                            ?: 0L
-                        tagMemory?.begin(text, startedAt)
-                    } else {
-                        null
-                    }
-                    val recallBlock = memoryTurn?.recallBlock()
-                    recallHit = recallBlock != null
-                    // 目录在召回之前：先告诉模型"有哪些话题"，再说"这次想起哪个"
-                    val directoryBlock = memoryDirectory?.list()?.let {
-                        mychat.framework.memory.DirectoryFormatter.format(it)
-                    }
-                    // 上一轮模型点名要的展开：放在回忆之后、类型之前
-                    val expandBlock = if (pendingExpands.isEmpty()) {
-                        null
-                    } else {
-                        val asked = pendingExpands
-                        pendingExpands = emptyList()
-                        val hits = asked.mapNotNull { name ->
-                            runCatching { expandResolver?.resolve(name) }.getOrNull()
-                        }
-                        expandResolver?.format(hits)
-                    }
-                    memoryBlock = mychat.framework.memory.MemoryInjection.compose(
-                        directoryBlock, recallBlock, expandBlock,
-                    )
-                    if (BuildConfig.DEBUG && (directoryBlock != null || recallBlock != null)) {
-                        com.simplechat.app.log.UsageLog.record(
-                            "memory:inject dir=" + (directoryBlock != null) +
-                                " recall=" + (recallBlock != null) +
-                                " len=" + (memoryBlock?.length ?: 0)
-                        )
-                    }
+                    // 记忆块已在分支外算好（无模块时同样要召回注入）
                     when (val hookA = hookRunner.input(
                         hookSession, hookText, historyBase,
                         selected = selected,
@@ -2983,6 +2987,7 @@ class ChatViewModel(
                         prefix, systemContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
                         generateImageTool = imageToolEnabled && !textOnly,
                         visualFollowUp = visualFollowUp,
+                        hookAExtra = pendingHookExtra, hookAText = pendingHookAText,
                     )
                     val hasAttachments = !textOnly && request.messages.any {
                         it.role == "user" && it.content is kotlinx.serialization.json.JsonArray
@@ -3816,6 +3821,8 @@ class ChatViewModel(
         searchRequested: Boolean, omitAttachmentsAndTools: Boolean, memoryText: String,
         generateImageTool: Boolean = false,
         visualFollowUp: Attachment? = null,
+        hookAExtra: String? = null,
+        hookAText: String? = null,
     ): AnthropicRequest {
         skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
         val active = validCompaction(messages, compaction)
@@ -3831,6 +3838,12 @@ class ChatViewModel(
                 if (isNotEmpty()) appendLine().appendLine()
                 append(Res.get(R.string.prompt_recap_intro))
                 append(active.summary)
+            }
+            // 钩子 A 的注入块：与 OpenAI 通道同一顺序（system 段之后）——
+            // 此前这条通道漏掉了整块，记忆/技能/画像在默认端点上静默失效
+            if (!hookAExtra.isNullOrBlank()) {
+                if (isNotEmpty()) appendLine().appendLine()
+                append(hookAExtra)
             }
         }
         val requestTitle = shouldRequestTitle()
@@ -3862,7 +3875,7 @@ class ChatViewModel(
          * 跨对话记忆：与 OpenAI 通道同一策略 —— 只拼在**最后一条 user 消息**前，
          * 历史与落库内容都不动。
          */
-        val path = if (memoryText.isNotBlank() && lastUserId != null) {
+        val pathWithMemory = if (memoryText.isNotBlank() && lastUserId != null) {
             preparedPath.map { message ->
                 if (message.role == MessageRole.USER && message.id == lastUserId) {
                     message.copy(content = "$memoryText\n\n${message.content}")
@@ -3872,6 +3885,19 @@ class ChatViewModel(
             }
         } else {
             preparedPath
+        }
+        // 钩子 A 的改写只影响发给上游的内容：与原话不同时整体替换最后一条 user
+        // （与 OpenAI 通道同一策略：改写文本替换正文，落库保留原文）
+        val path = if (hookAText != null && lastUserId != null) {
+            pathWithMemory.map { message ->
+                if (message.role == MessageRole.USER && message.id == lastUserId) {
+                    message.copy(content = hookAText)
+                } else {
+                    message
+                }
+            }
+        } else {
+            pathWithMemory
         }
 
         /*
