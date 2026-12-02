@@ -200,7 +200,11 @@ class FakeMemoryStore : MemoryStore {
         tags += tag
     }
 
-    override suspend fun begin(text: String, sessionStartedAt: Long): mychat.framework.memory.MemoryTurn? = null
+    override suspend fun begin(
+        text: String,
+        sessionStartedAt: Long,
+        windowMessageIds: Set<String>,
+    ): mychat.framework.memory.MemoryTurn? = null
 
     override suspend fun logTopTags() = Unit
 

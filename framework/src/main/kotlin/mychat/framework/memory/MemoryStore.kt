@@ -19,8 +19,15 @@ interface MemoryStore {
      *
      * 检索与打标必须看**同一份**快照，否则本轮刚建的标签会立刻参与本轮召回
      * （那次命中的分数接近 1.0，会把回答带偏到自己的输入上）。
+     *
+     * [windowMessageIds] 是当前会话滑动窗口内消息的 id 集合：这些轮的内容本来
+     * 就在请求历史里，召回时要把对应的标签排除掉，避免同一段原文注入两遍。
      */
-    suspend fun begin(text: String, sessionStartedAt: Long = 0): MemoryTurn?
+    suspend fun begin(
+        text: String,
+        sessionStartedAt: Long = 0,
+        windowMessageIds: Set<String> = emptySet(),
+    ): MemoryTurn?
 
     /** 调试：把当前标签按强度打一遍日志。 */
     suspend fun logTopTags()

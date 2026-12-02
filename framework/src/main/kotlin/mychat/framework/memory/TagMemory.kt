@@ -142,7 +142,9 @@ object Tagger {
         }
         val best = tags.maxByOrNull { cosine(query, it.vector) }
         val main = when {
-            mainName == null -> TagDecision.Skip(0f, "no_info")
+            // 规则没抽到词不等于没话题：向量兜底 —— 够像就归入现有标签，
+            // 否则用首句截断建名，不让这一轮彻底失忆
+            mainName == null -> planNoName(trimmed, best, query, mainMergeMin, maxTags, tags.size)
             sameNameTag != null -> TagDecision.Assign(sameNameTag.id, 1.0f)
             best != null && cosine(query, best.vector) >= mainMergeMin ->
                 TagDecision.Assign(best.id, cosine(query, best.vector))
@@ -152,6 +154,26 @@ object Tagger {
 
         val sub = planSub(outputText, subQuery, main, best, query, tags, subMainMin, subExistingMin)
         return TagPlan(main, sub, mutated)
+    }
+
+    /** 规则提不出名字时的向量兑底；见 [plan]。 */
+    private fun planNoName(
+        trimmed: String,
+        best: TagRecord?,
+        query: FloatArray,
+        mainMergeMin: Float,
+        maxTags: Int,
+        tagCount: Int,
+    ): TagDecision {
+        val fallback = TagNameSanitizer.fallbackName(trimmed)
+        if (fallback == null) return TagDecision.Skip(0f, "no_info")
+        if (tagCount >= maxTags) return TagDecision.LimitReached(best?.let { cosine(query, it.vector) } ?: 0f)
+        // 与现有标签够像 → 归入，内容留在老标签下；否则用兑底名新建
+        return if (best != null && cosine(query, best.vector) >= mainMergeMin) {
+            TagDecision.Assign(best.id, cosine(query, best.vector))
+        } else {
+            TagDecision.Create(fallback, best?.let { cosine(query, it.vector) } ?: 0f, reason = if (tagCount == 0) "first" else null)
+        }
     }
 
     /** 副标签判定；见 [plan] 的宽出规则。 */

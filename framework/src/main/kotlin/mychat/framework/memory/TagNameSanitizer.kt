@@ -62,6 +62,18 @@ object TagNameSanitizer {
     /** 标签名：多实体时取优先级最高的那个；提不出返回 null。 */
     fun extract(text: String): String? = extractAll(text).firstOrNull()?.let { fit(it) }
 
+    /**
+     * 兜底名：规则一条都没命中时用去虚词后的核心建名，保证这一轮不至于彻底失忆。
+     *
+     * 只该在 extract 返回 null 且输入够长时使用 —— 纯语气词句不值得建标签。
+     */
+    fun fallbackName(text: String, minLength: Int = 6): String? {
+        val trimmed = text.trim()
+        if (trimmed.length < minLength) return null
+        val core = junkOut(trimmed.take(FALLBACK_LIMIT))
+        return core.takeIf { it.length >= MIN_CORE_LENGTH }?.let { fit(it) }
+    }
+
     /** 截断到 [MAX_LENGTH] 字：超长时留 14 字加省略号，总长仍不超上限。 */
     fun fit(name: String): String =
         if (name.length <= MAX_LENGTH) name else name.take(MAX_LENGTH - 1) + "…"

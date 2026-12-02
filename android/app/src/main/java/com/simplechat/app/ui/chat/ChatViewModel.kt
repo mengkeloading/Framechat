@@ -215,6 +215,8 @@ class ChatViewModel(
      */
     private var pendingHookExtra: String? = null
     private var pendingHookAText: String? = null
+    private var pendingRecallBlock: String? = null
+    private var pendingExpandBlock: String? = null
 
     /** 本轮 A 阶段选中的模块，给 B 阶段做格式检查用。 */
     private var pendingSelected: Set<String> = emptySet()
@@ -1109,6 +1111,8 @@ class ChatViewModel(
                  */
                 pendingHookExtra = null
                 pendingHookAText = null
+                pendingRecallBlock = null
+                pendingExpandBlock = null
                 pendingSelected = emptySet()
                 pendingRouteScore = null
                 var localReply: String? = null
@@ -1124,9 +1128,17 @@ class ChatViewModel(
                     val startedAt = currentConversationId
                         ?.let { id -> repository.findConversation(id)?.createdAt }
                         ?: 0L
-                    tagMemory?.begin(text, startedAt)
+                    // 窗口内消息 id：这些轮的内容已在请求历史里，召回时排除对应标签
+                    tagMemory?.begin(text, startedAt, slidingWindowMessageIds())
                 } else {
                     null
+                }
+                // 人格与画像提前算好：无模块时也要拼进系统段
+                val personaText = mychat.framework.profile.AssistantPersona.format(
+                    personaEnabled?.invoke() ?: true
+                )
+                val profileText = (currentProfile ?: userProfile?.invoke())?.let {
+                    mychat.framework.profile.ProfileFormatter.format(it)
                 }
                 val recallBlock = memoryTurn?.recallBlock()
                 recallHit = recallBlock != null
@@ -1148,6 +1160,8 @@ class ChatViewModel(
                 memoryBlock = mychat.framework.memory.MemoryInjection.compose(
                     directoryBlock, recallBlock, expandBlock,
                 )
+                pendingRecallBlock = recallBlock
+                pendingExpandBlock = expandBlock
                 if (BuildConfig.DEBUG && (directoryBlock != null || recallBlock != null)) {
                     com.simplechat.app.log.UsageLog.record(
                         "memory:inject dir=" + (directoryBlock != null) +
@@ -1156,10 +1170,13 @@ class ChatViewModel(
                     )
                 }
                 if (stored.enabledModules.isEmpty()) {
-                    // 没有模块：钩子 A 整个跳过，记忆块直接作为系统注入块进请求
-                    if (stored.memoryEnabled && !memoryBlock.isNullOrBlank()) {
-                        pendingHookExtra = memoryBlock
-                    }
+                    // 没有模块：钩子 A 整个跳过，系统段由人格/画像/目录直接拼成；
+                    // 召回走独立系统段、展开走用户段前插（见组包函数）
+                    pendingHookExtra = buildList {
+                        personaText?.takeIf { it.isNotBlank() }?.let(::add)
+                        profileText?.takeIf { it.isNotBlank() }?.let(::add)
+                        directoryBlock?.takeIf { it.isNotBlank() }?.let(::add)
+                    }.joinToString("\n\n").takeIf { it.isNotBlank() }
                 } else {
                     currentTurnId = sessionState?.nextTurnId(conversationId)
                     currentDegraded = circuitBreaker?.isDegraded(conversationId) ?: false
@@ -1258,13 +1275,10 @@ class ChatViewModel(
                         hookSession, hookText, historyBase,
                         selected = selected,
                         intentText = prepared.intentText,
-                        memoryText = memoryBlock,
-                        profileText = (currentProfile ?: userProfile?.invoke())?.let {
-                            mychat.framework.profile.ProfileFormatter.format(it)
-                        },
-                        personaText = mychat.framework.profile.AssistantPersona.format(
-                            personaEnabled?.invoke() ?: true
-                        ),
+                        // 目录进系统段主块；召回与展开由组包函数另行安放
+                        memoryText = directoryBlock,
+                        profileText = profileText,
+                        personaText = personaText,
                     )) {
                         is HookAResult.Local -> localReply = hookA.text
                         is HookAResult.Context -> {
@@ -2988,6 +3002,7 @@ class ChatViewModel(
                         generateImageTool = imageToolEnabled && !textOnly,
                         visualFollowUp = visualFollowUp,
                         hookAExtra = pendingHookExtra, hookAText = pendingHookAText,
+                        recallBlock = pendingRecallBlock, expandBlock = pendingExpandBlock,
                     )
                     val hasAttachments = !textOnly && request.messages.any {
                         it.role == "user" && it.content is kotlinx.serialization.json.JsonArray
@@ -3070,6 +3085,7 @@ class ChatViewModel(
                     val outgoing = buildRequestMessages(
                         systemContext, route, options, textOnly, memoryText, visualFollowUp,
                         hookAExtra = pendingHookExtra, hookAText = pendingHookAText,
+                        recallBlock = pendingRecallBlock, expandBlock = pendingExpandBlock,
                     )
                     val builtInFlash = route.officialFlash && !textOnly
                     val readLink = builtInFlash && HttpLink.containsMatchIn(latestQuestion)
@@ -3816,6 +3832,17 @@ class ChatViewModel(
         return out
     }
 
+    /**
+     * 滑动窗口内消息的 id（与 `contextHistory` 同一套轮次切分）。
+     * 这些轮的内容已在请求历史里，召回去重据此排除对应标签。
+     */
+    private fun slidingWindowMessageIds(): Set<String> {
+        val rounds = roundGroups(messages)
+        if (rounds.size <= slidingWindowRounds) return messages.map { it.id }.toSet()
+        val keepFrom = rounds.size - slidingWindowRounds
+        return rounds.drop(keepFrom).flatMap { it.map { m -> m.id } }.toSet()
+    }
+
     private suspend fun buildAnthropicRequestNow(
         prefix: UiMessage?, research: String, route: StoredSettings, options: ConversationSettings,
         searchRequested: Boolean, omitAttachmentsAndTools: Boolean, memoryText: String,
@@ -3823,6 +3850,8 @@ class ChatViewModel(
         visualFollowUp: Attachment? = null,
         hookAExtra: String? = null,
         hookAText: String? = null,
+        recallBlock: String? = null,
+        expandBlock: String? = null,
     ): AnthropicRequest {
         skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
         val active = validCompaction(messages, compaction)
@@ -3844,6 +3873,11 @@ class ChatViewModel(
             if (!hookAExtra.isNullOrBlank()) {
                 if (isNotEmpty()) appendLine().appendLine()
                 append(hookAExtra)
+            }
+            // 召回是长期记忆：独立系统段，与 OpenAI 通道同一位置
+            if (!recallBlock.isNullOrBlank()) {
+                if (isNotEmpty()) appendLine().appendLine()
+                append(recallBlock)
             }
         }
         val requestTitle = shouldRequestTitle()
@@ -3872,32 +3906,19 @@ class ChatViewModel(
             }
 
         /*
-         * 跨对话记忆：与 OpenAI 通道同一策略 —— 只拼在**最后一条 user 消息**前，
-         * 历史与落库内容都不动。
+         * 跨对话记忆、展开前插、改写正文、协议转义：与 OpenAI 通道逐段一致 ——
+         * 都只作用于最后一条 user；历史与落库内容不动。
          */
-        val pathWithMemory = if (memoryText.isNotBlank() && lastUserId != null) {
-            preparedPath.map { message ->
-                if (message.role == MessageRole.USER && message.id == lastUserId) {
-                    message.copy(content = "$memoryText\n\n${message.content}")
-                } else {
-                    message
-                }
+        val path = preparedPath.map { message ->
+            if (message.role != MessageRole.USER) return@map message
+            val isLastUser = message.id == lastUserId
+            val pre = buildList {
+                if (isLastUser && memoryText.isNotBlank()) add(memoryText)
+                if (isLastUser && !expandBlock.isNullOrBlank()) add(expandBlock)
             }
-        } else {
-            preparedPath
-        }
-        // 钩子 A 的改写只影响发给上游的内容：与原话不同时整体替换最后一条 user
-        // （与 OpenAI 通道同一策略：改写文本替换正文，落库保留原文）
-        val path = if (hookAText != null && lastUserId != null) {
-            pathWithMemory.map { message ->
-                if (message.role == MessageRole.USER && message.id == lastUserId) {
-                    message.copy(content = hookAText)
-                } else {
-                    message
-                }
-            }
-        } else {
-            pathWithMemory
+            val body = if (isLastUser && hookAText != null) hookAText else message.content
+            val composed = if (pre.isEmpty()) body else pre.joinToString("\n\n") + "\n\n" + body
+            message.copy(content = DirectiveEngine.escapeForRequest(composed, isUser = true))
         }
 
         /*
@@ -4256,6 +4277,8 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
         visualFollowUp: Attachment? = null,
         hookAExtra: String? = null,
         hookAText: String? = null,
+        recallBlock: String? = null,
+        expandBlock: String? = null,
     ): List<OutMessageDto> {
         skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
         val request = mutableListOf<OutMessageDto>()
@@ -4293,6 +4316,10 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
         if (!hookAExtra.isNullOrBlank()) {
             request += OutMessageDto(role = "system", content = MessageContent.text(hookAExtra))
         }
+        // 召回是长期记忆：独立系统段，与历史之间隔着稳定前缀，最大化前缀缓存命中
+        if (!recallBlock.isNullOrBlank()) {
+            request += OutMessageDto(role = "system", content = MessageContent.text(recallBlock))
+        }
 
         // 顺序规则见 `orderedOutgoingMessages`（纯函数，有单测钉死）
         val outgoingMessages = orderedOutgoingMessages(contextHistory(), active)
@@ -4310,17 +4337,20 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
             } else message
             val sendable = preserveTurnWhenAttachmentsSkipped(message, outgoing)
             if (!isSendableOutgoing(sendable)) return@forEach
-            val body = if (
-                memoryText.isNotBlank() && message.role == MessageRole.USER && message.id == lastUserId
-            ) {
-                "$memoryText\n\n${sendable.content}"
-            } else {
-                sendable.content
+            val isLastUser = message.role == MessageRole.USER && message.id == lastUserId
+            // 前插：跨对话记忆与展开都放在最后一条 user 的正文之前，保持原位
+            val pre = buildList {
+                if (isLastUser && memoryText.isNotBlank()) add(memoryText)
+                if (isLastUser && !expandBlock.isNullOrBlank()) add(expandBlock)
             }
-            // 钩子 A 的改写只影响发给上游的内容；落库保留用户原文
-            val outgoingBody = if (
-                message.role == MessageRole.USER && message.id == lastUserId && hookAText != null
-            ) hookAText else body
+            // 正本：钩子 A 的改写只影响发给上游的内容；落库保留用户原文
+            val outgoingBody = if (isLastUser && hookAText != null) {
+                hookAText
+            } else if (pre.isEmpty()) {
+                sendable.content
+            } else {
+                pre.joinToString("\n\n") + "\n\n" + sendable.content
+            }
             // 硬约束 8：user 消息里的 [[ 必须失效，否则用户能自己注入指令；
             // assistant 不动 —— 模型要见得到合法样例才学得会输出。
             val sentBody = DirectiveEngine.escapeForRequest(

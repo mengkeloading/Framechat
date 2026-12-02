@@ -38,7 +38,11 @@ class TagMemoryService(
 ) : MemoryStore {
 
     /** 一轮的记忆句柄；开关关闭、模型未就绪或算不出向量时为 null。 */
-    override suspend fun begin(text: String, sessionStartedAt: Long): MemoryTurn? {
+    override suspend fun begin(
+        text: String,
+        sessionStartedAt: Long,
+        windowMessageIds: Set<String>,
+    ): MemoryTurn? {
         val off = mychat.framework.memory.MemoryGate.offReason(
             enabled = enabled(),
             embedderReady = embedder.ready,
@@ -52,7 +56,7 @@ class TagMemoryService(
             val query = embedder.embedQuery(text) ?: return null
             val snapshot = load()
             log("tag:snapshot_from_dao=[" + snapshot.joinToString(",") { it.id.take(8) } + "]")
-            Turn(query, snapshot, text, sessionStartedAt)
+            Turn(query, snapshot, text, sessionStartedAt, windowMessageIds)
         }.getOrNull()
     }
 
@@ -63,6 +67,11 @@ class TagMemoryService(
         private val text: String,
         /** 当前会话创建时间；召回时用它判断标签是不是在本次会话里出现过。 */
         private val sessionStartedAt: Long,
+        /**
+         * 滑动窗口内消息的 id：这些轮的内容已经在请求历史里，召回时排除
+         * 对应标签，避免同一段原文既在历史又在【回忆】里出现两遍。
+         */
+        private val windowMessageIds: Set<String> = emptySet(),
     ) : MemoryTurn {
 
 
@@ -73,13 +82,26 @@ class TagMemoryService(
                 return null
             }
             val now = System.currentTimeMillis()
+            // 窗口去重：这些轮的内容已在请求历史里，对应标签不参与召回
+            val windowTagIds = if (windowMessageIds.isEmpty()) {
+                emptySet()
+            } else {
+                runCatching { tags.tagIdsOf(windowMessageIds.toList()).orEmpty().toSet() }
+                    .getOrDefault(emptySet())
+            }
+            val recallable = if (windowTagIds.isEmpty()) snapshot
+                else snapshot.filterNot { it.id in windowTagIds }
+            if (recallable.isEmpty()) {
+                log("recall:miss reason=window_dedup")
+                return null
+            }
             // 三层：精确 → 模糊 → 提及。精确不看强度，所以归档的标签也可能在这里命中
             /*
              * 时间词优先：「刚才在做什么」没有话题词，向量召回必然落空。
              * 它问的是「最近发生了什么」，直接给最近两条，不看是否命中。
              */
             if (mychat.framework.memory.TimeWords.matches(text)) {
-                val block = mychat.framework.memory.TimeWords.build(snapshot, now)
+                val block = mychat.framework.memory.TimeWords.build(recallable, now)
                 if (block != null) {
                     log("recall:time len=" + block.length)
                     return "【回忆】（背景资料，不是当前任务）\n" + block +
@@ -90,7 +112,7 @@ class TagMemoryService(
             val result = LayeredRecall.recall(
                 text = text,
                 query = query,
-                tags = snapshot,
+                tags = recallable,
                 summaryOf = { id -> snapshot.firstOrNull { it.id == id }?.summary },
                 log = { line -> log(line) },
                 now = now,
