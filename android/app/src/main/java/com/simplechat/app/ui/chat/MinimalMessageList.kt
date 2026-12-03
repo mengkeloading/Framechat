@@ -68,6 +68,7 @@ private fun toast(context: Context, text: String) {
 fun MinimalMessageList(
     messages: List<UiMessage>,
     previewMode: String = "",
+    inputFolds: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -89,7 +90,7 @@ fun MinimalMessageList(
             val safe = runCatching { message.renderSafe() }.getOrNull()
             when {
                 safe == null -> CorruptedMessageCard()
-                message.role == MessageRole.USER -> UserBubble(message)
+                message.role == MessageRole.USER -> UserBubble(message, inputFolds)
                 else -> AssistantBubble(message, previewMode)
             }
         }
@@ -146,9 +147,14 @@ private fun BubbleActionBar(actions: List<Pair<ImageVector, String>>) {
     }
 }
 
-/** 用户气泡：靠右、主色背景；底部复制 / 撤回。 */
+/**
+ * 用户气泡：靠右、主色背景；底部复制 / 撤回。
+ * A 侧契约：主显示区永远显示用户打出的原话；仅当模块改写发生时
+ * （[inputFolds] 有该条记录且与原话不同）才显示「查看提纯后文本」折叠入口。
+ */
 @Composable
-private fun UserBubble(message: UiMessage) {
+private fun UserBubble(message: UiMessage, inputFolds: Map<String, String> = emptyMap()) {
+    val processed = inputFolds[message.id]?.takeIf { it != message.content }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
@@ -167,6 +173,18 @@ private fun UserBubble(message: UiMessage) {
                     modifier = Modifier.padding(top = 8.dp),
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
                 )
+                if (processed != null) {
+                    var processedExpanded by remember(message.id) { mutableStateOf(false) }
+                    Text(
+                        text = if (processedExpanded) processed else "查看提纯后文本",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { processedExpanded = !processedExpanded }
+                            .padding(top = 4.dp),
+                    )
+                }
                 BubbleActionBar(
                     actions = listOf(
                         Icons.Default.ContentCopy to "已复制",

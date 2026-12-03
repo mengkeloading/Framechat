@@ -86,6 +86,7 @@ fun MinimalChatScreen(
                 MinimalMessageList(
                     messages = vm.messages,
                     previewMode = vm.uiPreviewMode,
+                    inputFolds = vm.inputFolds,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
