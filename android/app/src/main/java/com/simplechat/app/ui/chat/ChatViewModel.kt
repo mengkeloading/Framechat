@@ -38,6 +38,10 @@ import mychat.framework.directive.DirectiveEngine
 import mychat.framework.hook.HookAResult
 import mychat.framework.hook.HookBResult
 import mychat.framework.hook.HookRunner
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import mychat.framework.hook.HookSession
 import mychat.framework.hook.Message as HookMessage
 import com.simplechat.app.data.TITLE_MATERIAL_CHARS
@@ -338,6 +342,21 @@ class ChatViewModel(
      */
     var debugTurn by mutableStateOf<DebugTurnState?>(null)
         private set
+
+    /**
+     * Dev Console「UI 预览模式」："" = 关闭；"module" = 强制按情形 A（主=处理后、副=原话）渲染；
+     * "no_module" = 强制按情形 B（主=原文、副=死内容）渲染。只影响展示，不动数据。
+     */
+    var uiPreviewMode by mutableStateOf("")
+
+    /**
+     * 当前（最近一条）助手消息的原始流 JSON：模型原文 + 思考 + 过程块 + 处理前/后文本。
+     * Dev Console「查看原始流」的数据源；只留最近一条。
+     */
+    private var lastRawJson by mutableStateOf<String?>(null)
+
+    /** Dev Console「查看原始流」：当前消息最原始的 JSON，没有则 null。 */
+    fun debugRawJson(): String? = lastRawJson
 
     /** 标签列表（真实数据：MemoryStore.getAllTags 异步加载，加载完自动刷新 UI）。 */
     var tags by mutableStateOf<List<mychat.framework.entity.TagSummary>>(emptyList())
@@ -3671,6 +3690,18 @@ class ChatViewModel(
             }
 
             if (hideApplied) timeline = stripTimelineMarkers(timeline)
+
+            // Dev Console「查看原始流」：模型原文 + 思考 + 过程块 + 前后对照，序列化成 JSON
+            lastRawJson = buildJsonObject {
+                put("id", replyId)
+                put("role", "assistant")
+                put("rawText", finalContent)
+                put("reasoning", finalReasoning ?: "")
+                put("originalContent", collapseText ?: "")
+                put("displayContent", displayText)
+                put("rewritten", bRewritten || remediedAnswer != null)
+                put("timeline", Json.encodeToJsonElement(timeline))
+            }.toString()
 
             // 协议消息：正文空、只有过程块 —— 界面跳过正文区、不进下一轮上下文
             val contentKind = if (displayText.isEmpty() && timeline.isNotEmpty()) {

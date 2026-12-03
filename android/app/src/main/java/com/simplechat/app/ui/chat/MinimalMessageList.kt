@@ -67,6 +67,7 @@ private fun toast(context: Context, text: String) {
 @Composable
 fun MinimalMessageList(
     messages: List<UiMessage>,
+    previewMode: String = "",
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -89,16 +90,28 @@ fun MinimalMessageList(
             when {
                 safe == null -> CorruptedMessageCard()
                 message.role == MessageRole.USER -> UserBubble(message)
-                else -> AssistantBubble(message)
+                else -> AssistantBubble(message, previewMode)
             }
         }
     }
 }
 
-/** 渲染前校验：正文超限时抛异常，由 ErrorBoundary 降级为占位符。纯函数、无 Compose。 */
+/**
+ * 渲染前校验：正文超限时抛异常，由 ErrorBoundary 降级为占位符。纯函数、无 Compose。
+ */
 private fun UiMessage.renderSafe() {
     require(content.length <= MaxRenderChars) { "oversized" }
 }
+
+/**
+ * 契约3兑底：主显示区绝不出现 think 标签或思考字段。
+ * 上游偶发把思考直接吐进正文（未走 reasoning 独立字段），渲染前成对剥离，
+ * 再清掉漏网的单个开/闭标记。
+ */
+private val THINK_BLOCK = Regex("<think[^>]*>.*?</think\\s*>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val THINK_LEFTOVER = Regex("</?think[^>]*>", RegexOption.IGNORE_CASE)
+private fun stripThinkTags(text: String): String =
+    THINK_LEFTOVER.replace(THINK_BLOCK.replace(text, ""), "")
 
 private const val MaxRenderChars = 200_000
 
@@ -165,9 +178,15 @@ private fun UserBubble(message: UiMessage) {
     }
 }
 
-/** 助手气泡：靠左、无背景；顶部「已深度思考」折叠区，底部复制 / 重新生成 / 分享 / 朗读。 */
+/**
+ * 助手气泡：靠左、无背景；顶部「已深度思考」折叠区（做+想），主显示区正文，
+ * 副折叠区按四层展现契约易位：
+ * - 情形 A（模块改写 / 预览强制）：主 = 处理后文本，副 = 「查看原话」→ 模型原始长文本；
+ * - 情形 B（无改写）：主 = 模型原文，副 = 「已隐藏的死内容」→ 展开看被剔除的块；
+ * - 正文绝不出现 think 标签或思考字段（[stripThinkTags] 兑底剥离）。
+ */
 @Composable
-private fun AssistantBubble(message: UiMessage) {
+private fun AssistantBubble(message: UiMessage, previewMode: String = "") {
     val hasDetails = !message.reasoning.isNullOrBlank() || message.timeline.isNotEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
         if (hasDetails) {
@@ -221,9 +240,9 @@ private fun AssistantBubble(message: UiMessage) {
                 }
             }
         }
-        if (message.content.isNotBlank()) {
+        if (stripThinkTags(message.content).isNotBlank()) {
             MarkdownWithMath(
-                content = message.content,
+                content = stripThinkTags(message.content),
                 streaming = message.streaming,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -236,17 +255,44 @@ private fun AssistantBubble(message: UiMessage) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (message.originalContent != null && message.originalContent != message.content) {
-            var originalExpanded by remember(message.id) { mutableStateOf(false) }
-            Text(
-                text = if (originalExpanded) message.originalContent!! else stringResource(R.string.view_original_answer),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { originalExpanded = !originalExpanded }
-                    .padding(top = 4.dp),
-            )
+        val trashBlocks = message.timeline.filter { block ->
+            (block as? ReplyBlock.SearchResult)?.isTrash == true ||
+                (block as? ReplyBlock.FetchResult)?.isTrash == true
+        }
+        val rewritten = previewMode == "module" ||
+            (message.originalContent != null && message.originalContent != message.content)
+        when {
+            // 情形 A：主显示区 = 模块处理后文本；副折叠区入口「查看原话」展开原始长文本
+            rewritten -> {
+                var originalExpanded by remember(message.id) { mutableStateOf(false) }
+                Text(
+                    text = if (originalExpanded) (message.originalContent ?: message.content) else "查看原话",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { originalExpanded = !originalExpanded }
+                        .padding(top = 4.dp),
+                )
+            }
+            // 情形 B：主显示区 = 模型原文；副折叠区 = 被剔除的死内容（搜索失败等）
+            trashBlocks.isNotEmpty() -> {
+                var trashExpanded by remember(message.id) { mutableStateOf(false) }
+                Text(
+                    text = if (trashExpanded) "已隐藏的死内容（展开明细）" else "已隐藏 ${trashBlocks.size} 块无效内容（搜索失败等）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { trashExpanded = !trashExpanded }
+                        .padding(top = 4.dp),
+                )
+                AnimatedVisibility(visible = trashExpanded) {
+                    Column(Modifier.padding(top = 4.dp)) {
+                        trashBlocks.forEach { block -> ToolCard(block) }
+                    }
+                }
+            }
         }
         BubbleActionBar(
             actions = listOf(

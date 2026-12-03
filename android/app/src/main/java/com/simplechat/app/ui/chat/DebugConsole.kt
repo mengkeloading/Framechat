@@ -49,9 +49,26 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
     val context = LocalContext.current
     var showMemory by remember { mutableStateOf(false) }
     var showPrompt by remember { mutableStateOf(false) }
+    var showRaw by remember { mutableStateOf(false) }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun previewLabel(mode: String): String = when (mode) {
+        "module" -> "情形 A · 有模块"
+        "no_module" -> "情形 B · 无模块"
+        else -> "关闭"
+    }
+
+    fun cyclePreviewMode() {
+        val next = when (vm.uiPreviewMode) {
+            "" -> "module"
+            "module" -> "no_module"
+            else -> ""
+        }
+        vm.uiPreviewMode = next
+        toast("UI 预览模式：${previewLabel(next)}")
     }
 
     Column(
@@ -105,6 +122,15 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
                 }
 
                 HorizontalDivider()
+                SectionLabel("UI 展现预览")
+                DebugAction("UI 预览模式：${previewLabel(vm.uiPreviewMode)}") {
+                    cyclePreviewMode()
+                }
+                DebugAction("查看原始流") {
+                    showRaw = true
+                }
+
+                HorizontalDivider()
                 SectionLabel("数据回显（最近一轮）")
                 vm.debugInputReports().take(3).forEach { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall)
@@ -126,6 +152,13 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
             title = "当前会话 Prompt",
             text = vm.lastRequestPrompt.ifBlank { "（尚未发送请求）" },
             onDismissRequest = { showPrompt = false },
+        )
+    }
+    if (showRaw) {
+        DebugTextDialog(
+            title = "原始流 JSON（模型原文 + 思考 + 过程块）",
+            text = vm.debugRawJson() ?: "（本轮尚未产生原始流）",
+            onDismissRequest = { showRaw = false },
         )
     }
 }
