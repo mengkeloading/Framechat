@@ -14,6 +14,9 @@ sample_queries:
   - "这里为什么报错"
 capabilities: {}
 entry: script/main.js
+tools: '[{"name":"check_code","description":"检查用户贴出的代码有没有问题，给出分级修改建议","parameters":{"type":"object","properties":{"code":{"type":"string"}}}}'
+subscriptions:
+  - onClipboardChange
 format_marks:
   - "[必须改]"
   - "[建议改]"
