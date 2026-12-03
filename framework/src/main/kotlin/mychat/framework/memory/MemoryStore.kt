@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+// [SKELETON]
+
 import mychat.framework.entity.TagSummary
 
 /**

@@ -1,5 +1,7 @@
 package mychat.framework.butler
 
+// [SKELETON]
+
 /**
  * 管家：本轮「该注入什么、该不该动手」的决策者。
  *
@@ -45,6 +47,8 @@ data class ModuleMeta(
     val sampleQueries: List<String> = emptyList(),
     /** 该模块只服务这种输入类型；null = 不限。 */
     val intent: String? = null,
+    /** 反射弧订阅（onClipboardChange / onNetworkStatusChange）；空 = 不收任何事件。 */
+    val subscriptions: List<String> = emptyList(),
 )
 
 data class RouteResult(

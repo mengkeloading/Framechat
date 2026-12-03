@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+// [SKELETON]
+
 /**
  * 标签名提取器：规则、端侧小模型、任何策略都可替换的挂载点。
  *

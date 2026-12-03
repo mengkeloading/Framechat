@@ -1,4 +1,6 @@
 package mychat.framework.butler
+import mychat.framework.event.ReflexRouter
+import mychat.framework.event.ReflexEvent
 
 import mychat.framework.embedding.Candidate
 import mychat.framework.embedding.ModuleRouter
@@ -13,7 +15,7 @@ import mychat.framework.embedding.Vectors
  */
 class LocalVectorRouter(
     private val embedder: TextEmbedder,
-) : ButlerRouter {
+) : ButlerRouter, ReflexRouter {
 
     override val id: String = ID
     override val name: String = "智能路由"
@@ -21,6 +23,9 @@ class LocalVectorRouter(
     private class Cached(val text: String, val vector: FloatArray)
 
     private val cache = HashMap<String, Cached>()
+
+    override suspend fun routeEvent(event: ReflexEvent, modules: List<ModuleMeta>): RouteResult =
+        route(event.payload, modules)
 
     override suspend fun route(query: String, modules: List<ModuleMeta>): RouteResult {
         if (modules.isEmpty()) return RouteResult(emptyList(), "empty")

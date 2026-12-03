@@ -1,5 +1,7 @@
 package com.simplechat.app.db
 
+// [FLESH]
+
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index

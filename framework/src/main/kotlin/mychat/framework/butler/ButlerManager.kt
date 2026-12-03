@@ -55,5 +55,6 @@ class ButlerManager(
         embeddingText = ModuleDocuments.textOf(pkg),
         sampleQueries = pkg.manifest.sampleQueries,
         intent = pkg.manifest.intent,
+        subscriptions = pkg.manifest.subscriptions,
     )
 }

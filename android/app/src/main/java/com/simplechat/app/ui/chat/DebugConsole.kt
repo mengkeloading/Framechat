@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import mychat.framework.butler.DualModelRouter
@@ -134,6 +135,12 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
                 }
                 DebugAction("查看原始流") {
                     showRaw = true
+                }
+
+                HorizontalDivider()
+                SectionLabel("机制日志（[Reflex] / [Loop] / [Profile]）")
+                com.simplechat.app.log.UsageLog.recent(40).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 }
 
                 HorizontalDivider()

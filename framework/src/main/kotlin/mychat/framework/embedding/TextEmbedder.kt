@@ -1,5 +1,7 @@
 package mychat.framework.embedding
 
+// [SKELETON]
+
 /**
  * 文本向量化。实现按平台不同（Android 用 ONNX Runtime + bge-small-zh），
  * 路由与判断只依赖这个接口。

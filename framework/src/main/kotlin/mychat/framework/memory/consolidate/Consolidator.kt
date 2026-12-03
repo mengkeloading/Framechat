@@ -1,5 +1,7 @@
 package mychat.framework.memory.consolidate
 
+// [SKELETON]
+
 import mychat.framework.memory.compress.CompressResult
 import mychat.framework.memory.compress.Compressor
 import mychat.framework.memory.compress.LevelPolicy

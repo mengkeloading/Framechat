@@ -1,5 +1,7 @@
 package mychat.framework.butler
 
+// [SKELETON]
+
 /**
  * 技能路由器：本轮「该注入哪些技能模块」的决策者。
  *

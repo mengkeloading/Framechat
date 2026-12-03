@@ -1,5 +1,7 @@
 package mychat.framework.hook
 
+// [SKELETON]
+
 import mychat.framework.json.JsonValue
 import mychat.framework.json.parseJson
 import mychat.framework.port.HostToastPort

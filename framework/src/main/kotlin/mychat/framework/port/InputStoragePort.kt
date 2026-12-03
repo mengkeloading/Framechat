@@ -1,5 +1,7 @@
 package mychat.framework.port
 
+// [SKELETON]
+
 /**
  * A 侧输入处理明细的存储端口（依赖倒置）。
  * 真实落库由 App 侧（Room）实现；framework 只持接口，测试注入 Fake。

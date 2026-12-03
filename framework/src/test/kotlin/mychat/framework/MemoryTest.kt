@@ -203,18 +203,22 @@ private fun taggingTests() {
 private fun mentionsTests() {
     // 1. 合法 JSON → 拆出 summary 与 mentions
     val parsed = DefaultCompressor.parseOutput("""{"summary": "决定用 Kotlin 重写。", "mentions": ["旧后台", "部署脚本"]}""")
-    eq("mentions: JSON 解析", listOf("旧后台", "部署脚本"), parsed.second)
-    eq("mentions: JSON 正文", "决定用 Kotlin 重写。", parsed.first)
+    eq("mentions: JSON 解析", listOf("旧后台", "部署脚本"), parsed.mentions)
+    eq("mentions: JSON 正文", "决定用 Kotlin 重写。", parsed.text)
+    eq("mentions: 置信度缺省为中", "中", parsed.confidence)
 
     // 2. 非法 JSON / 没按格式 → 全文兜底，mentions 空
     val fallback = DefaultCompressor.parseOutput("决定用 Kotlin 重写。\n随便写的段落")
-    eq("mentions: 非法 JSON 兜底", "决定用 Kotlin 重写。\n随便写的段落", fallback.first)
-    eq("mentions: 兜底 mentions 为空", emptyList<String>(), fallback.second)
+    eq("mentions: 非法 JSON 兜底", "决定用 Kotlin 重写。\n随便写的段落", fallback.text)
+    eq("mentions: 兜底 mentions 为空", emptyList<String>(), fallback.mentions)
+    eq("mentions: 兜底置信度为中", "中", fallback.confidence)
 
     // 3. 超过 5 个只取前 5
     val many = DefaultCompressor.parseOutput("""{"summary": "摘要", "mentions": ["A","B","C","D","E","F","G"]}""")
-    eq("mentions: 最多五个", 5, many.second.size)
-    eq("mentions: 取前面那些", listOf("A", "B", "C", "D", "E"), many.second)
+    eq("mentions: 最多五个", 5, many.mentions.size)
+    eq("mentions: 取前面那些", listOf("A", "B", "C", "D", "E"), many.mentions)
+    eq("mentions: 显式置信度解析", "强", DefaultCompressor.parseOutput("""{"summary": "摘要", "confidence": "强"}""").confidence)
+    eq("mentions: 乱写置信度归中", "中", DefaultCompressor.parseOutput("""{"summary": "摘要", "confidence": "maybe"}""").confidence)
 
     // 4. 解析结果进 TagRecord → mention 层能命中
     val tag = TagRecord(

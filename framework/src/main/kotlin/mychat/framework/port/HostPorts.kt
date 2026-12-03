@@ -1,5 +1,7 @@
 package mychat.framework.port
 
+// [SKELETON]
+
 /**
  * 模块网络能力的代理端口（依赖倒置）。
  *

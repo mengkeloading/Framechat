@@ -1,5 +1,7 @@
 package mychat.framework.hook
 
+// [SKELETON]
+
 import java.io.File
 
 /** 一个已加载的模块包：manifest + MODULE.md 正文 + 脚本 + reference 文件。 */

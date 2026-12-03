@@ -1,5 +1,7 @@
 package mychat.framework.hook
 
+// [SKELETON]
+
 import java.io.File
 
 /**

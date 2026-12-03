@@ -39,6 +39,13 @@ import mychat.framework.hook.HookAResult
 import mychat.framework.hook.HookBResult
 import mychat.framework.hook.HookRunner
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import com.simplechat.app.net.FunctionDefinitionDto
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
@@ -70,6 +77,7 @@ import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.anthropic.AnthropicRequest
+import com.simplechat.app.net.anthropic.AnthropicTool
 import com.simplechat.app.net.headersFor
 import com.simplechat.app.net.isOfficialDeepSeekEndpoint
 import com.simplechat.app.net.serverErrorText
@@ -156,6 +164,7 @@ class ChatViewModel(
     private val circuitBreaker: com.simplechat.app.data.session.CircuitBreaker? = null,
     /** 模块表（Dev Console 引擎清单用）；未注入时为空。 */
     private val moduleSource: mychat.framework.hook.ModuleSource? = null,
+
     private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
 
@@ -199,6 +208,50 @@ class ChatViewModel(
 
     // B0：输出侧报告，内存 N=20，不落库（OUTPUT.md §9）；B6 长按菜单读它。
     private val outputReports = ArrayDeque<Pair<String, mychat.framework.entity.OutputReport>>()
+
+    /** 启用模块声明的工具（Agent Loop 侧）：framework JsonValue → kotlinx FunctionDefinitionDto。 */
+    private val moduleToolDefs: List<FunctionDefinitionDto> by lazy {
+        moduleToolDefinitions(stored.enabledModules)
+    }
+    /** 工具名 → 模块 id（只含启用模块声明的工具）。 */
+    private val moduleToolOwner: Map<String, String> by lazy {
+        moduleToolDefinitions(stored.enabledModules)
+            .mapNotNull { d -> moduleIdOf(d.name)?.let { d.name to it } }
+            .toMap()
+    }
+    private fun moduleIdOf(toolName: String): String? =
+        (moduleSource ?: return null).all().firstOrNull { pkg ->
+            pkg.manifest.tools.any { raw ->
+                (raw as? mychat.framework.json.JsonValue.Obj)?.str("name") == toolName
+            }
+        }?.id
+    private fun moduleToolDefinitions(enabled: Set<String>): List<FunctionDefinitionDto> {
+        val src = moduleSource ?: return emptyList()
+        return enabled.flatMap { id ->
+            (src.getPackage(id)?.manifest?.tools ?: emptyList()).mapNotNull { raw -> toolDefinitionOf(raw) }
+        }
+    }
+    private fun toolDefinitionOf(raw: mychat.framework.json.JsonValue): FunctionDefinitionDto? {
+        val obj = raw as? mychat.framework.json.JsonValue.Obj ?: return null
+        val name = obj.str("name") ?: return null
+        val description = obj.str("description").orEmpty()
+        val parameters = (obj.fields["parameters"] ?: mychat.framework.json.JsonValue.Obj(emptyMap()))
+            .toKotlinx()
+        return FunctionDefinitionDto(name, description, parameters)
+    }
+    private fun mychat.framework.json.JsonValue.toKotlinx(): JsonElement = when (this) {
+        is mychat.framework.json.JsonValue.Obj -> buildJsonObject { fields.forEach { (k, v) -> put(k, v.toKotlinx()) } }
+        is mychat.framework.json.JsonValue.Arr -> buildJsonArray { items.forEach { add(it.toKotlinx()) } }
+        is mychat.framework.json.JsonValue.Str -> JsonPrimitive(value)
+        is mychat.framework.json.JsonValue.Num -> JsonPrimitive(value)
+        is mychat.framework.json.JsonValue.Bool -> JsonPrimitive(value)
+        mychat.framework.json.JsonValue.Null -> JsonNull
+    }
+    /** Agent Loop 模块工具执行：事件式派发到启用模块，返回模块正文。 */
+    private suspend fun runModuleTool(name: String, args: String): String? {
+        val moduleId = moduleToolOwner[name] ?: return null
+        return runCatching { hookRunner.dispatchEvent(moduleId, args) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
     private val maxOutputReports = 20
 
     private var loadingLabel by mutableStateOf<Pair<String, String>?>(null)
@@ -1195,6 +1248,22 @@ class ChatViewModel(
                     tagMemory?.begin(text, startedAt, slidingWindowMessageIds())
                 } else {
                     null
+                }
+                // 动态画像：从本轮用户消息提事实，合并覆盖当前画像并落库
+                val dynamicFacts = mychat.framework.profile.ProfileExtractor.extract(text)
+                if (dynamicFacts.isNotEmpty()) {
+                    val base = currentProfile ?: runCatching { userProfile?.invoke() }.getOrNull()
+                        ?: mychat.framework.profile.UserProfile()
+                    val next = mychat.framework.profile.ProfileExtractor.apply(base, dynamicFacts)
+                    if (next != base) {
+                        currentProfile = next
+                        runCatching { saveUserProfile?.invoke(next) }
+                        if (BuildConfig.DEBUG) {
+                            com.simplechat.app.log.UsageLog.record(
+                                "profile:update " + dynamicFacts.joinToString(" | ") { it.kind + "=" + it.value }
+                            )
+                        }
+                    }
                 }
                 // 人格与画像提前算好：无模块时也要拼进系统段
                 val personaText = mychat.framework.profile.AssistantPersona.format(
@@ -2950,6 +3019,7 @@ class ChatViewModel(
             }
 
             var memorySnapshot: String? = null
+            var moduleToolUsed = false
             suspend fun streamAttempt(textOnly: Boolean) {
                 val systemContext = buildString {
                     if (searchRoute != AgentSearchRoute.UNAVAILABLE) {
@@ -2970,6 +3040,9 @@ class ChatViewModel(
                 fun agentLog(round: Int, event: String) {
                     activeRound = round
                     Diagnostics.log("AGENT", "turn=$turnId attempt=$attempt round=$round $event")
+                    if (BuildConfig.DEBUG) {
+                        com.simplechat.app.log.UsageLog.record("loop:turn=$turnId attempt=$attempt round=$round $event")
+                    }
                 }
                 val runImageTool: (suspend (com.simplechat.app.net.ImageToolInvocation) -> AgentToolOutcome)? =
                     if (imageToolEnabled && !textOnly) { invocation ->
@@ -3121,6 +3194,7 @@ class ChatViewModel(
                     val request = buildAnthropicRequestNow(
                         prefix, systemContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
                         generateImageTool = imageToolEnabled && !textOnly,
+                        moduleTools = moduleToolDefs.map { AnthropicTool(name = it.name, description = it.description, inputSchema = it.parameters) },
                         visualFollowUp = visualFollowUp,
                         hookAExtra = pendingHookExtra, hookAText = pendingHookAText,
                         recallBlock = pendingRecallBlock, expandBlock = pendingExpandBlock,
@@ -3132,6 +3206,8 @@ class ChatViewModel(
                         webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
                         runtime = ::runtimeState, onSearchAnswerRetry = ::discardStaleSearchAnswer,
                         onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
+                        moduleTools = moduleToolDefs,
+                        executeModule = { name, args -> moduleToolUsed = true; runModuleTool(name, args) },
                     ) { history, offer, _ ->
                         val prepared = history.anthropic(request, offer, fetch = history.requestState.webFetchEnabled,
                             search = history.requestState.clientSearchEnabled)
@@ -3218,6 +3294,8 @@ class ChatViewModel(
                         webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
                         runtime = ::runtimeState, onSearchAnswerRetry = ::discardStaleSearchAnswer,
                         onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
+                        moduleTools = moduleToolDefs,
+                        executeModule = { name, args -> moduleToolUsed = true; runModuleTool(name, args) },
                     ) { history, offer, onOutput ->
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
@@ -3249,6 +3327,7 @@ class ChatViewModel(
                         readLink = readLink && history.requestState.nativeFetchEnabled,
                         requestTitle = title && !history.textOnlyAnswer && history.chat.isEmpty() && history.responses.isEmpty(),
                         generateImageTool = history.imageOffered,
+                        moduleTools = moduleToolDefs,
                         thinkingEnabled = options.thinkingEnabled,
                         reasoningEffort = options.reasoningEffort,
                         maxTokens = options.maxTokens,
@@ -3444,9 +3523,7 @@ class ChatViewModel(
              * 未启用模块时零开销，不建 dispatcher。
              */
             var shownContent = finalContent
-            // 注意：此判据依赖「生图是当前唯一工具」这一事实。
-            // 新增任何工具时必须同步扩展，否则钩子 B 会在工具轮次被误触发。
-            val toolTurn = pendingImageTool || generatedImageAttached || imageToolFailed
+            val toolTurn = pendingImageTool || generatedImageAttached || imageToolFailed || moduleToolUsed
             // B6：OutputReport 在末尾统一构建（那时 inference/declared/formatMissing 都齐），这里只捕获各信号位
             var bRewritten = false
             var bFormatMissing: List<String> = emptyList()
@@ -3982,6 +4059,7 @@ class ChatViewModel(
         prefix: UiMessage?, research: String, route: StoredSettings, options: ConversationSettings,
         searchRequested: Boolean, omitAttachmentsAndTools: Boolean, memoryText: String,
         generateImageTool: Boolean = false,
+        moduleTools: List<AnthropicTool> = emptyList(),
         visualFollowUp: Attachment? = null,
         hookAExtra: String? = null,
         hookAText: String? = null,
@@ -4080,6 +4158,7 @@ class ChatViewModel(
             allowServerTools = !omitAttachmentsAndTools,
             includeAttachments = !omitAttachmentsAndTools,
             generateImageTool = generateImageTool,
+            moduleTools = moduleTools,
             temperature = options.temperature.toDouble(),
             topP = options.topP.toDouble(),
         ).also { request ->

@@ -1,5 +1,7 @@
 package mychat.framework.hook
 
+// [SKELETON]
+
 /**
  * 模块执行引擎的抽象。
  *

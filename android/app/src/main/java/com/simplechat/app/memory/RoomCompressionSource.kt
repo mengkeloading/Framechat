@@ -1,5 +1,7 @@
 package com.simplechat.app.memory
 
+// [FLESH]
+
 import androidx.room.withTransaction
 import com.simplechat.app.db.AppDatabase
 import mychat.framework.memory.compress.CompressionMessage

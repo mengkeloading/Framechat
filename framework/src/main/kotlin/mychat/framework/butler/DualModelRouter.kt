@@ -1,4 +1,6 @@
 package mychat.framework.butler
+import mychat.framework.event.ReflexRouter
+import mychat.framework.event.ReflexEvent
 
 /**
  * 双核模式：先发一个专门的极速小模型做路由判断，再让大模型生成。
@@ -8,10 +10,13 @@ package mychat.framework.butler
  */
 class DualModelRouter(
     private val selector: OnlineSkillSelector,
-) : ButlerRouter {
+) : ButlerRouter, ReflexRouter {
 
     override val id: String = ID
     override val name: String = "双核路由"
+
+    override suspend fun routeEvent(event: ReflexEvent, modules: List<ModuleMeta>): RouteResult =
+        route(event.payload, modules)
 
     override suspend fun route(query: String, modules: List<ModuleMeta>): RouteResult {
         if (modules.isEmpty()) return RouteResult(emptyList(), "empty")

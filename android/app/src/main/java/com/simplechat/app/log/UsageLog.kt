@@ -18,6 +18,8 @@ object UsageLog {
     @Volatile
     private var stampFormatter: (() -> String)? = null
 
+    private val recentLog = ArrayDeque<String>()
+
     fun install(context: Context) {
         // 重复调用无副作用：落点只建一次
         if (log.installed) return
@@ -32,8 +34,13 @@ object UsageLog {
     fun record(line: String): Boolean {
         val stamp = stampFormatter?.invoke().orEmpty()
         val text = if (stamp.isEmpty()) line else "[$stamp] " + line
+        synchronized(recentLog) { recentLog.addLast(text); while (recentLog.size > 200) recentLog.removeFirst() }
         return log.record(text)
     }
+
+    /** 最近写入的日志行（内存尾部，Dev Console 机制日志区用）。 */
+    fun recent(limit: Int = 60): List<String> =
+        synchronized(recentLog) { recentLog.takeLast(limit) }
 
     /** 明显的分段标记：一轮对话、一次启动。 */
     fun banner(title: String) {

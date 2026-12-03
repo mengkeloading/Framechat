@@ -1,5 +1,7 @@
 package com.simplechat.app.memory
 
+// [FLESH]
+
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.TagDao
 import mychat.framework.memory.consolidate.CompressibleTag

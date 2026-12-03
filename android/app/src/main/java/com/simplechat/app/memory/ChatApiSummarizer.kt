@@ -1,5 +1,7 @@
 package com.simplechat.app.memory
 
+// [FLESH]
+
 import com.simplechat.app.net.StreamEvent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withTimeoutOrNull

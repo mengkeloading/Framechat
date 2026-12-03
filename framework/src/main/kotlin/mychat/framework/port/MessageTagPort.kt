@@ -1,5 +1,7 @@
 package mychat.framework.port
 
+// [SKELETON]
+
 /**
  * M 侧消息-标签多对多的存储端口（依赖倒置）。
  * 真实落库由 App 侧（Room 中间表）实现；framework 只持接口，测试注入 Fake。

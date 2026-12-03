@@ -1,5 +1,7 @@
 package mychat.framework.butler
 
+// [SKELETON]
+
 import mychat.framework.profile.UserProfile
 
 /** 翻译时能看到的上下文：类型、上一轮产物、上一轮用户说了什么。 */

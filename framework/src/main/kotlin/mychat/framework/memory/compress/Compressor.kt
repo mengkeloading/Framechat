@@ -1,5 +1,7 @@
 package mychat.framework.memory.compress
 
+// [SKELETON]
+
 /**
  * 把记忆往下压一层。
  *
@@ -53,6 +55,8 @@ data class CompressionWrite(
     val now: Long,
     /** JSON `mentions` 字段解析出的其他话题名。 */
     val mentions: List<String> = emptyList(),
+    /** 摘要置信度（强/中/弱），弱置信召回时加 [存疑] 前缀。 */
+    val confidence: String = "中",
 )
 
 /** 取数与落库。App 侧用 Room 实现，测试用内存实现。 */
@@ -122,8 +126,9 @@ class DefaultCompressor(
         if (out.isNullOrBlank()) return fail(tagId, toLevel, "llm_empty")
 
         // 摘要正文与 mentions 分开：正文落摘要，话题名落 tags.mentions
-        val (parsedSummary, mentions) = parseOutput(out)
-        val text = parsedSummary.ifBlank { out.trim() }
+        val parsed = parseOutput(out)
+        val text = parsed.text.ifBlank { out.trim() }
+        val mentions = parsed.mentions
         if (mentions.isNotEmpty()) {
             log(
                 "compress:mentions tag=" + tagId + " count=" + mentions.size +
@@ -140,7 +145,8 @@ class DefaultCompressor(
                     text = text,
                     sources = sources,
                     now = clock(),
-                    mentions = mentions,
+                    mentions = parsed.mentions,
+                    confidence = parsed.confidence,
                 )
             )
         }.getOrElse { error ->
@@ -197,9 +203,11 @@ class DefaultCompressor(
                 $task
 
                 只输出 JSON，不要输出别的：
-                {"summary": "这里写摘要内容", "mentions": ["话题1", "话题2"]}
+                {"summary": "这里写摘要内容", "mentions": ["话题1", "话题2"], "confidence": "强"}
 
                 summary 写摘要正文；mentions 提取这段对话里提到过的其他话题名，最多 $MAX_MENTIONS 个，没有就空数组。
+                confidence 写这份摘要的可信程度，只能是 强 / 中 / 弱 三选一：信息明确无矛盾=强，部分推断或细节有缺失=中，与原对话矛盾或来源不明=弱。
+                summary 正文里必须包含两行标注：[生效条件] 这份结论在什么前提下成立；[不适用条件] 什么情况下不适用。没有就写「无」。
 
                 对话：
                 $input
@@ -215,23 +223,38 @@ class DefaultCompressor(
          * 模型偶尔不守约（包了 ```json 围栏、字段缺失、括号没闭合）→ 整段兜底当
          * summary，mentions 置空。压缩链路不该因为模型抽风而失败。
          */
-        fun parseOutput(raw: String): Pair<String, List<String>> {
+        /** 解析结果：摘要正文 + 提及话题 + 置信度（强/中/弱，缺省中）。 */
+        data class ParsedOutput(
+            val text: String,
+            val mentions: List<String>,
+            val confidence: String,
+        )
+
+        fun parseOutput(raw: String): ParsedOutput {
             val text = raw.trim()
                 .removePrefix("```json")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
-            if (text.isEmpty()) return "" to emptyList()
+            if (text.isEmpty()) return ParsedOutput("", emptyList(), "中")
             return runCatching {
                 val summary = readString(text, "summary")
-                    ?: return@runCatching text to emptyList()
+                    ?: return@runCatching ParsedOutput(text, emptyList(), "中")
                 val mentions = readStringArray(text, "mentions").orEmpty()
                     .map { it.trim() }
                     .filter { it.isNotEmpty() && it.length <= 20 }
                     .distinct()
                     .take(MAX_MENTIONS)
-                summary to mentions
-            }.getOrElse { text to emptyList() }
+                ParsedOutput(summary, mentions, normalizeConfidence(readString(text, "confidence")))
+            }.getOrElse { ParsedOutput(text, emptyList(), "中") }
+        }
+
+        /** 置信度归一到 强/中/弱；模型不守约时按中处理。 */
+        private fun normalizeConfidence(raw: String?): String = when {
+            raw == null -> "中"
+            "强".contains(raw) || "高".contains(raw) || "high".contains(raw, ignoreCase = true) -> "强"
+            "弱".contains(raw) || "低".contains(raw) || "low".contains(raw, ignoreCase = true) -> "弱"
+            else -> "中"
         }
 
         /** 读 `"key": "value"` 里的字符串值；形状不对返回 null。 */

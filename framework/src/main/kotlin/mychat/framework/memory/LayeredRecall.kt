@@ -105,7 +105,11 @@ object LayeredRecall {
                     now = now,
                 ) ?: fuzzy.text
             }
-            return RecallResult(listOf(fuzzy.copy(text = body)), FUZZY)
+            val fuzzyTag = tags.firstOrNull { it.id == fuzzy.tagId }
+            return RecallResult(
+                listOf(fuzzy.copy(text = body, confidence = fuzzyTag?.summaryConfidence)),
+                FUZZY,
+            )
         }
 
         // 只挡真正归档（< 0.05）的：提及是联想通道，不是主动推荐
@@ -166,6 +170,7 @@ object LayeredRecall {
             depth = DEPTH_EXACT,
             summary = summaryText,
             fallbackText = fallback,
+            confidence = tag.summaryConfidence,
         )
     }
 

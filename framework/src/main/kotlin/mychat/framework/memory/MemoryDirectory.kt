@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+// [SKELETON]
+
 /** 记忆目录的一项：标签 + 当前强度（已衰减）+ 关联标签数。 */
 data class TagEntry(
     val id: String,

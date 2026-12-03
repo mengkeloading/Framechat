@@ -170,16 +170,24 @@ internal fun agentLoop(
     onSearchAnswerRetry: (() -> Unit)? = null,
     onSearchAnswerUnresolved: (() -> Unit)? = null,
     observe: (Int, String) -> Unit = { _, _ -> },
+    /** 启用模块声明的工具定义（Agent Loop 侧）。 */
+    moduleTools: List<FunctionDefinitionDto> = emptyList(),
+    /** 模块工具执行：返回模块正文，null/空 = 该工具不可用。 */
+    executeModule: (suspend (String, String) -> String?)? = null,
     request: (WebToolHistory, Boolean, ((Int, JsonObject) -> Unit)?) -> Flow<StreamEvent>,
 ): Flow<StreamEvent> = flow {
     val policy = AgentHarnessPolicy()
     val history = WebToolHistory()
     var webRounds = 0
+    var toolRounds = 0
+    val moduleToolNames = moduleTools.map { it.name }.toSet()
     var retriedSearchAnswer = false
     val executedCallIds = mutableSetOf<String>()
     repeat(policy.maxRounds + 1) { round ->
         history.round = round
-        if (round == policy.maxRounds) history.phase = AgentRoundPhase.FINAL_ANSWER
+        if (round == policy.maxRounds || toolRounds >= policy.maxToolRounds) {
+            history.phase = AgentRoundPhase.FINAL_ANSWER
+        }
         val state = runtime()
         val canOfferTools = round < policy.maxRounds && !history.textOnlyAnswer
         val runtimeHarness = AgentHarness(state.capabilities, policy)
@@ -291,7 +299,7 @@ internal fun agentLoop(
         }
         observe(round, "response stop=${diagnosticToken(stop?.reason)} done=$done streamError=$failed " +
             "clientCalls=${calls.size} nativeOutcome=$nativeOutcome")
-        val hasKnownCall = calls.values.any { harness.knownTool(it.name) }
+        val hasKnownCall = calls.values.any { harness.knownTool(it.name) || it.name in moduleToolNames }
         if (failed || !hasKnownCall || stop?.reason !in setOf("tool_calls", "tool_use")) {
             val answer = if (parts.isEmpty()) text.toString() else buildString {
                 append(text)
@@ -342,6 +350,8 @@ internal fun agentLoop(
             nativeFetch = nativeFetch,
             generateImage = generateImage,
             stillEnabled = { name -> harness.toolId(name)?.let { runtime().capabilities.exposes(it) } == true },
+            moduleExecutor = executeModule,
+            moduleToolNames = moduleToolNames,
         )
         val results = mutableMapOf<Int, AgentToolExecutionResult>()
         for ((index, call) in calls.entries.sortedBy { it.value.name == imageToolDefinition.name }) {
@@ -367,6 +377,7 @@ internal fun agentLoop(
         }
         val webResults = results.values.filter { it.toolId == AgentToolId.WEB_SEARCH || it.toolId == AgentToolId.WEB_FETCH }
         if (webResults.isNotEmpty()) webRounds++
+        if (calls.isNotEmpty()) toolRounds++
         if (webResults.isNotEmpty() && history.webOutcome != AgentWebOutcome.EVIDENCE) {
             history.webOutcome = if (webResults.any { it.isUsableEvidence() }) AgentWebOutcome.EVIDENCE
                 else webResults.last().status.webOutcome()

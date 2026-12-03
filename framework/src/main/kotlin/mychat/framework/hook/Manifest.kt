@@ -126,7 +126,9 @@ data class ModuleManifest(
      */
     val permissions: List<String> = emptyList(),
     /** network 权限下的域名白名单（仅 scheme://host 精确匹配）。空 = 拒绝所有网络请求。 */
-    val allowedDomains: List<String> = emptyList()
+    val allowedDomains: List<String> = emptyList(),
+    /** 反射弧订阅（onClipboardChange / onNetworkStatusChange）。空 = 不收任何事件。 */
+    val subscriptions: List<String> = emptyList()
 ) {
     /** phase 用 "input" / "output"，与 MODULE.md 里的写法一致。 */
     fun handles(phase: String): Boolean = hooks.contains(phase)
@@ -166,7 +168,9 @@ data class ModuleManifest(
                 engine = fm.scalars["engine"]?.takeIf { it.isNotBlank() } ?: "js",
                 permissions = fm.lists["permissions"] ?: parseInlineList(fm.scalars["permissions"]),
                 allowedDomains = fm.lists["allowed_domains"]
-                    ?: parseInlineList(fm.scalars["allowed_domains"])
+                    ?: parseInlineList(fm.scalars["allowed_domains"]),
+                subscriptions = fm.lists["subscriptions"]
+                    ?: parseInlineList(fm.scalars["subscriptions"])
             )
         }
 

@@ -73,6 +73,8 @@ internal fun buildAnthropicRequest(
     reasoningEffort: String? = null,
     outputLimit: Int? = null,
     generateImageTool: Boolean = false,
+    /** Agent Loop：启用模块声明的工具（与生图工具并列，模型可调）。 */
+    moduleTools: List<AnthropicTool> = emptyList(),
 ): AnthropicRequest {
     val flashExtensions = deepSeekExtensions && allowServerTools && model == DEEPSEEK_FLASH
     val messages = mutableListOf<AnthropicMessageParam>()
@@ -181,6 +183,7 @@ internal fun buildAnthropicRequest(
         }
         if (generateImageTool) add(AnthropicTool(name = imageToolDefinition.name,
             description = imageToolDefinition.description, inputSchema = imageToolDefinition.parameters))
+        addAll(moduleTools)
     }
     val title = if (flashExtensions && requestTitle && titleFitsInline(effectiveSystem, outgoingMessages)) AnthropicTitle() else null
     val serverSampling = tools.any { it.type != null } || title != null

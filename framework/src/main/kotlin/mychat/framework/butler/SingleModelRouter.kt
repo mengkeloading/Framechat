@@ -1,4 +1,6 @@
 package mychat.framework.butler
+import mychat.framework.event.ReflexRouter
+import mychat.framework.event.ReflexEvent
 
 /**
  * 单核模式：用当前在线大模型兼职路由。
@@ -9,10 +11,13 @@ package mychat.framework.butler
  */
 class SingleModelRouter(
     private val selector: OnlineSkillSelector,
-) : ButlerRouter {
+) : ButlerRouter, ReflexRouter {
 
     override val id: String = ID
     override val name: String = "单核路由"
+
+    override suspend fun routeEvent(event: ReflexEvent, modules: List<ModuleMeta>): RouteResult =
+        route(event.payload, modules)
 
     override suspend fun route(query: String, modules: List<ModuleMeta>): RouteResult {
         if (modules.isEmpty()) return RouteResult(emptyList(), "empty")

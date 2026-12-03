@@ -1,5 +1,7 @@
 package mychat.framework.butler
 
+import mychat.framework.event.ReflexRouter
+
 /**
  * 按设置项切换技能路由器，四种模式 + 不路由。
  *
@@ -46,4 +48,14 @@ class ButlerRouterManager(
         modules: List<ModuleMeta>,
     ): RouteResult = runCatching { current(mode).route(query, modules) }
         .getOrElse { RouteResult(emptyList(), "error") }
+
+    /** 反射弧事件路由：事件先进管家（ReflexRouter），命中才派发。不实现该插槽的路由 = 不路由事件。 */
+    suspend fun routeEvent(
+        mode: String?,
+        event: mychat.framework.event.ReflexEvent,
+        modules: List<ModuleMeta>,
+    ): RouteResult = runCatching {
+        (current(mode) as? ReflexRouter)?.routeEvent(event, modules)
+            ?: RouteResult(emptyList(), "no_event_router")
+    }.getOrElse { RouteResult(emptyList(), "error") }
 }

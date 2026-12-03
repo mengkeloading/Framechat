@@ -1,5 +1,7 @@
 package com.simplechat.app.db
 
+// [FLESH]
+
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room

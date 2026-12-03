@@ -1,5 +1,7 @@
 package mychat.framework.directive
 
+// [SKELETON]
+
 /**
  * B 与 UI 之间的指令契约。
  *

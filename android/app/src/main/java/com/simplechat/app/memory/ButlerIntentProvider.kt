@@ -1,5 +1,7 @@
 package com.simplechat.app.memory
 
+// [FLESH]
+
 import com.simplechat.app.data.SettingsStore
 import kotlinx.coroutines.flow.first
 import mychat.framework.butler.ButlerManager

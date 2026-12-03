@@ -16,6 +16,8 @@ data class TagRecord(
     val vector: FloatArray,
     /** 可选摘要；现在没有生成器，恒为 null。 */
     val summary: String? = null,
+    /** 摘要的置信度（强/中/弱）；null = 旧数据未标。 */
+    val summaryConfidence: String? = null,
     val strength: Float = TagStrength.INITIAL,
     val readCount: Int = 0,
     val lastReadAt: Long = 0,
@@ -303,6 +305,8 @@ data class RecallHit(
     val summary: String? = null,
     /** 原话兜底（该标签下最近的用户消息），始终算好，供调用方切换 */
     val fallbackText: String = "",
+    /** 摘要置信度（强/中/弱）；null = 未标注。弱 → formatBlock 加 [存疑]。 */
+    val confidence: String? = null,
 )
 
 object Recall {
@@ -410,6 +414,7 @@ object Recall {
 
     /** 拼进注入块的整段文本。边界说明是内容的一部分，不是可选装饰。 */
     fun formatBlock(hit: RecallHit, related: List<String> = emptyList()): String = buildString {
+        if (hit.confidence == "弱") append("[存疑] ")
         append("【回忆】（背景资料，不是当前任务）\n")
         when {
             hit.depth == DEPTH_ARCHIVED ->

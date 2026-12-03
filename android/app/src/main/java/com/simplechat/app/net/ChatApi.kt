@@ -90,6 +90,7 @@ class ChatApi(
         agentStateInstruction: String = "",
         automaticWebSearchAllowed: Boolean = true,
         onRequestMetadata: ((List<String>, String?) -> Unit)? = null,
+        moduleTools: List<FunctionDefinitionDto> = emptyList(),
     ): Flow<StreamEvent> {
         val flash = isOfficialDeepSeekEndpoint(baseUrl) && model.id == DEEPSEEK_FLASH
         val tools = if (flash) buildList {
@@ -134,7 +135,7 @@ class ChatApi(
                         include = listOf("reasoning.encrypted_content").takeIf { onResponseOutput != null && model.supportsThinking },
                         tools = (tools.orEmpty() + listOfNotNull(imageTool, searchTool) + webTools(independentWeb, independentFetch, independentSearch).map {
                             DeepSeekTool("function", name = it.name, description = it.description, parameters = it.parameters)
-                        }).ifEmpty { null },
+                        } + moduleTools.map { DeepSeekTool("function", it) }).ifEmpty { null },
                         title = title,
                         reasoning = if (isOfficialDeepSeekEndpoint(baseUrl) && !thinkingEnabled) ResponsesReasoningDto("none") else request.reasoning,
                     ).also { onRequestMetadata?.invoke(it.tools.orEmpty().map { tool -> tool.function?.name ?: tool.name ?: tool.type }, null) }
@@ -144,7 +145,8 @@ class ChatApi(
             )
         }
         val imageTool = if (generateImageTool) DeepSeekTool("function", imageToolDefinition) else null
-        val allTools = (tools.orEmpty() + listOfNotNull(imageTool) + webTools(independentWeb, independentFetch, independentSearch).map { DeepSeekTool("function", it) }).ifEmpty { null }
+        val allTools = (tools.orEmpty() + listOfNotNull(imageTool) + webTools(independentWeb, independentFetch, independentSearch).map { DeepSeekTool("function", it) }
+            + moduleTools.map { DeepSeekTool("function", it) }).ifEmpty { null }
         val request = buildChatRequest(model, requestMessages, thinkingEnabled, reasoningEffort, maxTokens, temperature, topP, isOfficialDeepSeekEndpoint(baseUrl))
             .let {
                 if (allTools == null && title == null) it else it.copy(

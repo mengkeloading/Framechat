@@ -1,5 +1,7 @@
 package com.simplechat.app.memory
 
+// [FLESH]
+
 import com.simplechat.app.db.MessageInputProcessingDao
 import com.simplechat.app.db.MessageInputProcessingEntity
 import kotlinx.coroutines.CoroutineScope

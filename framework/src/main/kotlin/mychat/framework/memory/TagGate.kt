@@ -1,5 +1,7 @@
 package mychat.framework.memory
 
+// [SKELETON]
+
 /**
  * 打标门禁：意图来源 + 实体名词命中器。
  *

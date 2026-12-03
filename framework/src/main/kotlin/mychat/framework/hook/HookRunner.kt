@@ -107,11 +107,25 @@ class HookRunner(
     }
 
     /**
-     * A 侧处理报告（假实现：真实明细待 I3 后续接入）。
+     * A 侧处理报告：本轮启用模块的调度轨迹按模块聚合成段。
      * 不落库 —— App 侧持有内存实例，重启后明细显示「未记录」。
      */
-    fun inputReport(session: HookSession): InputReport =
-        InputReport(turnId = "", sections = emptyList(), suppressed = false)
+    fun inputReport(session: HookSession): InputReport {
+        val traces = synchronized(traceLog) {
+            traceLog.filter { it.module in session.activeHardModules }.takeLast(50)
+        }
+        val sections = traces
+            .groupBy { it.module ?: "未记录" }
+            .entries
+            .sortedBy { it.key }
+            .map { (module, hits) ->
+                InputReport.Section(
+                    name = module,
+                    text = hits.joinToString("\n") { it.tag + ": " + it.message },
+                )
+            }
+        return InputReport(turnId = session.id, sections = sections, suppressed = sections.isEmpty())
+    }
 
     /**
      * A 侧落库骨架：处理明细经 [InputStoragePort] 写入（真实落库由 App 侧实现）。
@@ -245,6 +259,16 @@ class HookRunner(
     private fun looksLikePrefix(text: String): Boolean {
         val idx = text.indexOfFirst { it == '：' || it == ':' }
         return idx in 1..12 && text.length > idx + 1
+    }
+
+    /**
+     * Agent Loop 模块工具：事件式派发，只跑指定模块，返回模块正文。
+     * 模块拿不到改写权限（事件式入口），与反射弧同一道闸。
+     */
+    suspend fun dispatchEvent(moduleId: String, envelope: String): String? {
+        val session = HookSession(id = "agent-tool", activeHardModules = listOf(moduleId))
+        val dispatcher = dispatcherFor(session, emptyList())
+        return (dispatcher.dispatchInput(session, envelope) as? HookAResult)?.text
     }
 
     private fun dispatcherFor(session: HookSession, history: List<Message>): ModuleDispatcher =

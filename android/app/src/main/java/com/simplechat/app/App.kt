@@ -69,6 +69,7 @@ class App : Application() {
         Res.init(this)
         container = AppContainer(this)
         com.simplechat.app.log.UsageLog.install(this)
+        container.reflexHost.start()
 
         /*
          * 模块表要在主线程扫一次（19 个目录 / 51 个文件，毫秒级）。
@@ -362,6 +363,30 @@ class AppContainer(private val app: Application) {
     }
 
     val hookRouter by lazy { HookRouter(moduleRegistry.registry, butlerManager, butlerRouterManager) }
+
+    /** 反射弧：按全量模块订阅动态挂载系统监听（没人订阅就不挂）。 */
+    val reflexHost by lazy {
+        com.simplechat.app.hook.ReflexHost(
+            app = app,
+            source = moduleRegistry.registry,
+            executors = mychat.framework.hook.ExecutorRegistry(
+                listOf(
+                    RhinoJsExecutor(moduleRegistry.registry),
+                    PythonExecutor(),
+                    NoopExecutor,
+                    WebViewModuleExecutor(app),
+                )
+            ),
+            httpGateway = moduleHttpGateway,
+            toast = AppToastPort(app),
+            onDebug = { line ->
+                if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line)
+            },
+            butlerRouterManager = butlerRouterManager,
+            butler = butlerManager,
+            mode = { settingsStore.flow.first().butlerMode },
+        )
+    }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
 

@@ -1,4 +1,6 @@
 package mychat.framework.butler
+import mychat.framework.event.ReflexRouter
+import mychat.framework.event.ReflexEvent
 
 /**
  * 极速模式：纯正则/关键词匹配，同步返回，0 延迟、断网可用。
@@ -7,10 +9,13 @@ package mychat.framework.butler
  *（那些片段本来就是作者写的查询样本）。判定：整串包含即计分，取最高分模块；
  * 一个都不沾就 below_min，交给兜底。
  */
-class RegexRouter : ButlerRouter {
+class RegexRouter : ButlerRouter, ReflexRouter {
 
     override val id: String = ID
     override val name: String = "极速路由"
+
+    override suspend fun routeEvent(event: ReflexEvent, modules: List<ModuleMeta>): RouteResult =
+        route(event.payload, modules)
 
     override suspend fun route(query: String, modules: List<ModuleMeta>): RouteResult {
         if (modules.isEmpty()) return RouteResult(emptyList(), "empty")

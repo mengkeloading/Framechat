@@ -1,5 +1,7 @@
 package mychat.framework.sandbox
 
+// [FLESH]
+
 import mychat.framework.hook.ExecutorOutcome
 import mychat.framework.hook.HostBridge
 import mychat.framework.hook.JsExecutor

@@ -99,6 +99,8 @@ internal data class AgentRuntimeState(
 
 internal data class AgentHarnessPolicy(
     val maxRounds: Int = 4,
+    /** 工具轮熔断：连续 N 轮工具调用后强制收口（镜像 framework HookSession.maxToolRounds=3）。 */
+    val maxToolRounds: Int = 3,
     val maxWebRounds: Int = 2,
     val maxImageCalls: Int = 1,
     val maxToolCallsPerRound: Int = 4,
@@ -158,10 +160,20 @@ internal class AgentToolExecutor(
     private val nativeFetch: (suspend (String) -> AgentToolOutcome)?,
     private val generateImage: (suspend (ImageToolInvocation) -> AgentToolOutcome)?,
     private val stillEnabled: (String) -> Boolean = { true },
+    private val moduleExecutor: (suspend (String, String) -> String?)? = null,
+    private val moduleToolNames: Set<String> = emptySet(),
 ) {
     private var imageCallConsumed = false
 
     suspend fun execute(name: String, arguments: String): AgentToolExecutionResult {
+        if (harness.toolId(name) == null && name in moduleToolNames) {
+            val text = moduleExecutor?.invoke(name, arguments)
+            return if (!text.isNullOrBlank()) {
+                AgentToolExecutionResult(null, AgentToolStatus.SUCCESS, text)
+            } else {
+                AgentToolExecutionResult(null, AgentToolStatus.FAILED, "Module tool returned no result.")
+            }
+        }
         val toolId = harness.toolId(name)
         if (toolId == null) return AgentToolExecutionResult(null, AgentToolStatus.BLOCKED, "Unknown tool is not registered.")
         if (!harness.knownTool(name) || !stillEnabled(name)) {
