@@ -78,6 +78,9 @@ class GatedHostBridge(
 
     private val used = HashMap<String, Int>()
 
+    /** 本次执行内 callApi 已用次数（WebView 接口可能并发进入，Atomic）。 */
+    private val apiCalls = java.util.concurrent.atomic.AtomicInteger(0)
+
     override fun requestLocalAction(action: String, payloadJson: String): String {
         val quota = pkg.manifest.capabilities[action]
             ?: throw fail(action, "not_declared", "capability_not_declared: $action")
@@ -132,6 +135,12 @@ class GatedHostBridge(
         if (!pkg.manifest.permissions.contains(PERM_NETWORK)) {
             throw fail("network", "permission_denied", "permission_denied: network")
         }
+        // 防刷：单次模块执行内的 callApi 次数上限（Rhino 有 3s 墙钟上限，但阻塞的
+        // HTTP 不产生 JS 指令，死循环 callApi 不会触发指令观察点，只能靠计数拦）。
+        val n = apiCalls.incrementAndGet()
+        if (n > MAX_API_CALLS_PER_INVOCATION) {
+            throw fail("network", "api_quota_exceeded", "api_quota_exceeded: $n")
+        }
         val domain = extractDomain(url)
         if (domain == null || !pkg.manifest.allowedDomains.contains(domain)) {
             val msg = "[Security] 模块 ${pkg.id} 越权请求域名 $domain，已阻断！"
@@ -174,6 +183,9 @@ class GatedHostBridge(
 
     companion object {
         const val SESSION_MESSAGE_LIMIT = 20
+
+        /** 单次模块执行允许的 callApi 上限：正常模块个位数，防刷靠它兜底。 */
+        const val MAX_API_CALLS_PER_INVOCATION = 30
 
         /** 只能读这一个文件，别的 reference / script 一律不给。 */
         const val SKILL_FILE = "SKILL.md"

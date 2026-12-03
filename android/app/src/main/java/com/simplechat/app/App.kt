@@ -186,10 +186,12 @@ class App : Application() {
     }
 }
 
-/** 模块 Toast 能力：真实弹窗由 App 层实现。 */
+/** 模块 Toast 能力：真实弹窗由 App 层实现（钩子可能在 IO 线程，Toast 必须主线程）。 */
 class AppToastPort(private val app: android.content.Context) : HostToastPort {
     override fun showToast(message: String) {
-        android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }
 

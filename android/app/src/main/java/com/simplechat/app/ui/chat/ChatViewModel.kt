@@ -1343,15 +1343,19 @@ class ChatViewModel(
                         }
                     }
                     // 记忆块已在分支外算好（无模块时同样要召回注入）
-                    when (val hookA = hookRunner.input(
-                        hookSession, hookText, historyBase,
-                        selected = selected,
-                        intentText = prepared.intentText,
-                        // 目录进系统段主块；召回与展开由组包函数另行安放
-                        memoryText = directoryBlock,
-                        profileText = profileText,
-                        personaText = personaText,
-                    )) {
+                    // 钩子可能跑 WebView（5s latch）与 Rhino（3s 上限），必须离开主线程
+                    val hookA = withContext(Dispatchers.IO) {
+                        hookRunner.input(
+                            hookSession, hookText, historyBase,
+                            selected = selected,
+                            intentText = prepared.intentText,
+                            // 目录进系统段主块；召回与展开由组包函数另行安放
+                            memoryText = directoryBlock,
+                            profileText = profileText,
+                            personaText = personaText,
+                        )
+                    }
+                    when (hookA) {
                         is HookAResult.Local -> localReply = hookA.text
                         is HookAResult.Context -> {
                             pendingHookAText = hookA.text.takeIf { it != text }
@@ -2344,8 +2348,12 @@ class ChatViewModel(
             )
 
             val report = runCatching {
-                c.runNowIgnoringWindow { done, total ->
-                    patch(replyId) { it.copy(content = "正在压缩 " + done + "/" + total + " …") }
+                withContext(Dispatchers.Default) {
+                    c.runNowIgnoringWindow { done, total ->
+                        withContext(Dispatchers.Main) {
+                            patch(replyId) { it.copy(content = "正在压缩 " + done + "/" + total + " …") }
+                        }
+                    }
                 }
             }.getOrElse {
                 patch(replyId) { it.copy(content = "整理失败：" + it.javaClass.simpleName) }
@@ -3462,13 +3470,15 @@ class ChatViewModel(
                 val historyForB = messages.filter { it.id != replyId }.map {
                     HookMessage(it.role.name.lowercase(), it.content)
                 }
-                val hookB = hookRunner.output(
-                    session = hookSession,
-                    rawText = finalContent,
-                    input = pendingHookAText ?: latestQuestion,
-                    history = historyForB,
-                    selected = pendingSelected,
-                )
+                val hookB = withContext(Dispatchers.IO) {
+                    hookRunner.output(
+                        session = hookSession,
+                        rawText = finalContent,
+                        input = pendingHookAText ?: latestQuestion,
+                        history = historyForB,
+                        selected = pendingSelected,
+                    )
+                }
                 if (hookB is HookBResult.Rewrite) shownContent = hookB.text
                 bRewritten = hookB is HookBResult.Rewrite
                 recordHookTrace()

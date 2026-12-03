@@ -18,13 +18,26 @@ import mychat.framework.memory.compress.Summarizer
  */
 class RoomCompressionSource(private val db: AppDatabase) : CompressionSource {
 
+    private companion object {
+        const val PAGE_SIZE = 200
+    }
+
     override suspend fun tag(tagId: String): CompressionTag? =
         db.tagDao().byId(tagId)?.let { CompressionTag(it.id, it.currentLevel) }
 
-    override suspend fun messagesOf(tagId: String): List<CompressionMessage> =
-        db.messageDao().byTagIdMulti(tagId).map {
-            CompressionMessage(it.id, it.role, it.content)
+    override suspend fun messagesOf(tagId: String): List<CompressionMessage> = runCatching {
+        val dao = db.messageDao()
+        val out = ArrayList<CompressionMessage>()
+        var offset = 0
+        while (true) {
+            val page = dao.byTagIdMultiPaged(tagId, PAGE_SIZE, offset)
+            if (page.isEmpty()) break
+            out += page.map { CompressionMessage(it.id, it.role, it.content) }
+            if (page.size < PAGE_SIZE) break
+            offset += PAGE_SIZE
         }
+        out
+    }.getOrDefault(emptyList())
 
     override suspend fun summaryOf(tagId: String, level: Int): CompressionSummary? =
         db.tagSummaryDao().at(tagId, level)?.let { CompressionSummary(it.id, it.text) }

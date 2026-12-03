@@ -374,14 +374,17 @@ interface MessageDao {
     /**
      * 按标签取消息：同时查 messages.tagId（兼容旧数据）与 message_tags（多对多）。
      * 压缩用：新消息走 message_tags，旧消息只有 tagId。
+     *
+     * 分页取（CursorWindow 单查询约 2MB，单条超大消息会让整标签查询失败）；
+     * 调用方按页累积并降级。
      */
     @Query(
         "SELECT * FROM messages WHERE isDeletedNode = 0 AND " +
             "(tagId = :tagId OR id IN " +
             "(SELECT messageId FROM message_tags WHERE tagId = :tagId)) " +
-            "ORDER BY createdAt ASC"
+            "ORDER BY createdAt ASC LIMIT :limit OFFSET :offset"
     )
-    suspend fun byTagIdMulti(tagId: String): List<MessageEntity>
+    suspend fun byTagIdMultiPaged(tagId: String, limit: Int, offset: Int): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<MessageEntity>
