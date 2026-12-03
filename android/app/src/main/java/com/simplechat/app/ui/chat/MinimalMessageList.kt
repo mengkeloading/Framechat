@@ -200,7 +200,7 @@ private fun UserBubble(message: UiMessage, inputFolds: Map<String, String> = emp
  * 助手气泡：靠左、无背景；顶部「已深度思考」折叠区（做+想），主显示区正文，
  * 副折叠区按四层展现契约易位：
  * - 情形 A（模块改写 / 预览强制）：主 = 处理后文本，副 = 「查看原话」→ 模型原始长文本；
- * - 情形 B（无改写）：主 = 模型原文，副 = 「已隐藏的死内容」→ 展开看被剔除的块；
+
  * - 正文绝不出现 think 标签或思考字段（[stripThinkTags] 兑底剥离）。
  */
 @Composable
@@ -293,21 +293,32 @@ private fun AssistantBubble(message: UiMessage, previewMode: String = "") {
                         .padding(top = 4.dp),
                 )
             }
-            // 情形 B：主显示区 = 模型原文；副折叠区 = 被剔除的死内容（搜索失败等）
+            // 情形 B：主显示区 = 模型原文；副折叠区 = 框架剔除死内容后的活内容
             trashBlocks.isNotEmpty() -> {
-                var trashExpanded by remember(message.id) { mutableStateOf(false) }
+                var liveExpanded by remember(message.id) { mutableStateOf(false) }
+                val liveBlocks = message.timeline.filter { block ->
+                    when (block) {
+                        is ReplyBlock.SearchResult -> !block.isTrash
+                        is ReplyBlock.FetchResult -> !block.isTrash
+                        else -> true
+                    }
+                }
                 Text(
-                    text = if (trashExpanded) "已隐藏的死内容（展开明细）" else "已隐藏 ${trashBlocks.size} 块无效内容（搜索失败等）",
+                    text = if (liveExpanded) "活内容（死内容已剔除）" else "已剔除 ${trashBlocks.size} 块死内容 · 查看活内容",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { trashExpanded = !trashExpanded }
+                        .clickable { liveExpanded = !liveExpanded }
                         .padding(top = 4.dp),
                 )
-                AnimatedVisibility(visible = trashExpanded) {
+                AnimatedVisibility(visible = liveExpanded) {
                     Column(Modifier.padding(top = 4.dp)) {
-                        trashBlocks.forEach { block -> ToolCard(block) }
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        liveBlocks.forEach { block -> ToolCard(block) }
                     }
                 }
             }
