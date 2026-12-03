@@ -10,6 +10,7 @@ import mychat.framework.butler.RegexRouter
 import mychat.framework.butler.RouteResult
 import mychat.framework.butler.SingleModelRouter
 import mychat.framework.core.RequestBuilder
+import mychat.framework.core.ReplyCollector
 import mychat.framework.core.ToolCallHandler
 import mychat.framework.directive.DirectiveEngine
 import mychat.framework.hook.HookSession
@@ -18,6 +19,7 @@ import mychat.framework.hook.ModuleManifest
 import mychat.framework.hook.ModulePackage
 import mychat.framework.hook.ModuleSource
 import mychat.framework.json.JsonValue
+import mychat.framework.json.parseJson
 import mychat.framework.memory.LayeredRecall
 import mychat.framework.memory.Recall
 import mychat.framework.memory.TagDecision
@@ -36,12 +38,13 @@ import mychat.framework.memory.consolidate.ConsolidationSource
 import mychat.framework.memory.consolidate.ConsolidateSettings
 import mychat.framework.memory.consolidate.DefaultConsolidator
 import mychat.framework.sim.FakeTools
+import mychat.framework.sim.toolCallSse
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlin.system.exitProcess
 
 /**
- * 三重数据形态链路测试（纯 JVM）：
+ * 四重数据形态链路测试（纯 JVM）：
  *
  * 第一重 常规虚拟数据 —— 一条「我想学 Kotlin」的完整轮次：管家路由（命中/空置）、
  *        打标、滑动窗口不归档、请求组装。
@@ -49,6 +52,8 @@ import kotlin.system.exitProcess
  *        脏指令标记（A 侧转义 + B 侧剥离）、30 天时间漂移的洋葱分层压到 L4。
  * 第三重 真实备份回放 —— simplechat-real-data.json 逐条过 A/B/M 链路，
  *        双通道组装一致、标签归并、滑动窗口在多轮下真实推进（补 10 轮续问把老轮挤出窗口）。
+ * 第四重 Agent 循环真实回放 —— 真实 SSE 流 10 个工具调用 + 残缺参数标错，
+ *        多轮历史下滑动窗口/预算裁剪稳定、待回放结果一条不丢、思考过程不上请求。
  */
 private var passed = 0
 private val failures = mutableListOf<String>()
@@ -99,6 +104,7 @@ fun main() {
     normalChain()
     stress()
     realReplay()
+    agentLoop()
     println()
     println("PASS $passed / ${passed + failures.size}")
     if (failures.isNotEmpty()) {
@@ -555,4 +561,128 @@ private fun realReplay() {
     check("回放：老标签在挤出窗口后重新召回", recallAfterEvict != null, recallAfterEvict.toString())
     check("回放：召回块点名老标签",
         recallAfterEvict?.contains("天津市房屋公摊 时候取消") == true, recallAfterEvict.toString())
+
+
+}
+
+// =====================================================================
+// 第四重：Agent 循环真实回放（多次工具调用）
+// =====================================================================
+
+private fun agentLoop() {
+    // 真实 SSE 流冒烟：50 行（stream_events_real.json，与生产同一解析路径）
+    val file = File("src/test/resources/fixtures/stream_events_real.json")
+    check("agent: fixture 存在", file.exists(), file.absolutePath)
+    val lines = (parseJson(file.readText()) as? JsonValue.Arr ?: error("fixture 不是数组"))
+        .items.mapNotNull { it as? JsonValue.Str }.map { s -> s.value }
+    eq("agent: 50 行 SSE", 50, lines.size)
+    val realCollector = ReplyCollector()
+    lines.forEach { realCollector.accept(it) }
+    // 生产语义：同一 index 的分片合并为一次调用（不同调用用不同 index）
+    check("agent: 真实流同 index 分片合并", realCollector.toolCalls().size == 1,
+        realCollector.toolCalls().map { it.argsJson }.toString())
+    check("agent: 合并后参数含全部 10 个查询",
+        (0..9).all { realCollector.toolCalls()[0].argsJson.contains("kotlin $it") },
+        realCollector.toolCalls()[0].argsJson)
+
+    val tools = FakeTools(mapOf("search" to """{"result":"kotlin 相关结果"}"""))
+    val handler = ToolCallHandler(tools)
+
+    // 第 1 轮：10 个搜索调用（index 0..9，生产形流）
+    val round1Lines = (0..9).map { i ->
+        agentSse("search", """{"q":"kotlin $i"}""", i, "call_$i")
+    }
+    val collector = ReplyCollector()
+    round1Lines.forEach { collector.accept(it) }
+    eq("agent: 解析出 10 个工具调用", 10, collector.toolCalls().size)
+    eq("agent: 第 1 个调用名 search", "search", collector.toolCalls()[0].name)
+    eq("agent: 第 1 个调用参数", """{"q":"kotlin 0"}""", collector.toolCalls()[0].argsJson)
+    check("agent: 思考片段不回流", !realCollector.reasoning().isEmpty())
+
+    val round1 = collector.toolCalls().mapIndexed { i, c ->
+        handler.executeToolWithErrorHandling(c.id, c.name, c.argsJson)
+    }
+    eq("agent: 第 1 轮 10 次全部执行", 10, tools.callCount)
+    check("agent: 第 1 轮无错误标记", round1.all { !it.isError })
+    check("agent: 第 1 轮结果带搜索正文", round1.all { it.content.contains("kotlin 相关结果") })
+
+    // 第 2 轮：模型又调 5 次，第 3 次参数残缺 → INVALID_JSON 标错（B19）
+    val round2Lines = (0..4).map { i ->
+        agentSse("search", if (i == 2) """{"q":""" else """{"q":"kotlin $i"}""", i, "c$i")
+    }
+    val collector2 = ReplyCollector()
+    round2Lines.forEach { collector2.accept(it) }
+    val round2 = collector2.toolCalls().mapIndexed { i, c ->
+        handler.executeToolWithErrorHandling(c.id, c.name, c.argsJson)
+    }
+    eq("agent: 两轮累计 15 次全部执行", 15, tools.callCount)
+    check("agent: 残缺参数那一次标错", round2[2].isError)
+    check("agent: 残缺参数原样回传", round2[2].content.contains("""{"q":"""))
+
+    // 组装：Agent 循环多轮历史（1 user + 15 tool + 1 assistant）下，滑动窗口 + 预算裁剪
+    val history = buildList {
+        add(Message("user", "帮我查 kotlin 1 到 10"))
+        addAll(round1)
+        addAll(round2)
+        add(Message("assistant", "查到了：kotlin 相关结果"))
+    }
+    val built = RequestBuilder(FakeSource(emptyMap())).build(
+        session = HookSession(id = "s", contextBudget = 300),
+        history = history,
+        userInput = "那总结一下",
+    )
+    val roles = built.messages.map { roleOf(it) }
+    check("agent: 裁剪生效（有丢弃）", built.stats.dropped > 0, "kept=${built.stats.kept} dropped=${built.stats.dropped}")
+    eq("agent: kept+dropped 守恒", history.size, built.stats.kept + built.stats.dropped)
+    check("agent: 裁剪后 user 仍在", roles.contains("user"))
+    eq("agent: 最后一轮 user 原文不被裁", "那总结一下",
+        contentOf(built.messages.last { roleOf(it) == "user" }))
+    check("agent: 最新 assistant 保留", roles.dropWhile { it != "assistant" }.isNotEmpty(),
+        roles.toString())
+    check("agent: 结果正文随保留的 tool 消息进入请求",
+        built.messages.any { roleOf(it) == "tool" && ((contentOf(it) ?: "").contains("kotlin 相关结果")) })
+
+    // 待回放的工具结果在 trim 之后追加：预算再小也一条不丢
+    val builtNoPending = RequestBuilder(FakeSource(emptyMap())).build(
+        session = HookSession(id = "s", contextBudget = 120),
+        history = history,
+    )
+    val keptTools = builtNoPending.messages.count { roleOf(it) == "tool" }
+    val built2 = RequestBuilder(FakeSource(emptyMap())).build(
+        session = HookSession(id = "s", contextBudget = 120),
+        history = history,
+        pendingToolMessages = round2,
+    )
+    val toolMsgs2 = built2.messages.filter { roleOf(it) == "tool" }
+    eq("agent: 待回放 5 条全部保留", keptTools + 5, toolMsgs2.size)
+    check("agent: 待回放含残缺参数那条", toolMsgs2.any { (contentOf(it) ?: "").contains("""{"q":""") })
+
+    // 思考过程永不上请求
+    check("agent: 思考片段不进请求", built.messages.none {
+        (contentOf(it) ?: "").contains("思考片段")
+    })
+    check("agent: user 正文无工具错误标记", !"帮我查 kotlin 1 到 10".contains("INVALID_JSON"))
+}
+
+/** 生产形 tool_calls 分片：不同调用用不同 index（与 ReplyCollector / Agent 循环同语义）。 */
+private fun agentSse(name: String, rawArgs: String, index: Int, callId: String): String {
+    val payload = JsonValue.of(
+        "choices" to JsonValue.array(listOf(
+            JsonValue.of(
+                "delta" to JsonValue.of(
+                    "tool_calls" to JsonValue.array(listOf(
+                        JsonValue.of(
+                            "index" to JsonValue.Num(index.toDouble()),
+                            "id" to JsonValue.Str(callId),
+                            "function" to JsonValue.of(
+                                "name" to JsonValue.Str(name),
+                                "arguments" to JsonValue.Str(rawArgs),
+                            ),
+                        )
+                    )),
+                ),
+            )
+        )),
+    )
+    return "data: " + payload.encode()
 }

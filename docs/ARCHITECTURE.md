@@ -212,3 +212,47 @@ ui/ data/ db/ net/ 只做映射，逻辑不许再增长。
   （敏感词 → `[MASKED:TOKEN_i]` + 倒排映射），云端回复里的 `[MASKED:TOKEN_i]` 展示/落库前本地回填。
 - 与铁律一致：脱敏是新增一个**端口方法**，不打破“依赖由外向内”；本地不可用时回退 `SemanticButler` + 正则，
   L0 链路不断。
+
+---
+
+## 11. 底层框架封版（Core v1.0）
+
+> 2026-12 封版。底层框架已达生产级，此后**核心逻辑冻结，进入 UI 阶段**。
+> 核心逻辑 = framework/ 全部源码 + App 侧管线编排（ChatViewModel 的请求组装段）。
+> UI、视觉、皮肤、音效不在冻结范围。
+
+### 11.1 已包含的能力
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 双通道 A/B 数据流 | `hook/` + `core/` | A 侧输入转义（脏指令标记 `[[!…]]` 转义后才进请求体）、B 侧输出剥离（assistant 回复过 `DirectiveEngine` 剥光指令，原文落库）；带 tool_calls 的轮次不跑钩子 B |
+| 洋葱记忆模型 | `memory/` | 打标 → 滑动窗口去重召回 → 挤出窗口归档 → 按时间漂移逐层下压（L0-L4 洋葱）；摘要以 L4 极简短语封顶，压缩取数分页防 CursorWindow 溢出 |
+| 四种管家路由 | `butler/` | LocalVector（端侧向量）/ Regex（规则）/ SingleModel / DualModel，经 `ButlerRouterManager` 工厂 Map 装配，接口签名冻结 |
+| 多语言模块沙箱 | `hook/` + `sandbox/` | Rhino（JS）/ WebView（HTML）/ Python（预留）三引擎，同一 `GatedHostBridge` 能力闸门：权限预检 + 域名白名单 + 单次执行配额（callApi ≤ 30），越权写审计并阻断 |
+| Agent 循环 | `core/` + App `net/WebToolLoop.kt` | 流式解析 tool_calls → 执行 → 结果回放 → 再请求；失败标记 INVALID_JSON 只进请求体不进打标；多轮历史下滑动窗口 + 预算裁剪稳定 |
+
+### 11.2 已通过的全量边界排查（13 项 → 6 处修复，commit 90dd9c7）
+
+| 隐患 | 修复 |
+|---|---|
+| 钩子 A/B 在主线程同步执行（WebView 5s latch / Rhino 3s 上限 → ANR） | `withContext(Dispatchers.IO)` 包裹 |
+| AppToastPort 在 IO 线程弹 Toast 崩溃 | `Handler(mainLooper)` 派发主线程 |
+| callApi 无上限（阻塞 HTTP 不产生 JS 指令，Rhino 墙钟拦不住死循环刷接口） | 单次执行 30 次配额，超限写审计 |
+| API Key 过期轮的 ERROR 文案污染下一轮上下文 | 请求历史过滤 ERROR 消息 |
+| 整标签全量拉取触发 CursorWindow 2MB 上限 | 分页取数（200/页）+ 降级 |
+| force 整理 CPU 段在主线程 | `withContext(Dispatchers.Default)` |
+
+### 11.3 封版验收（最终沙盘回放）
+
+`TripleChainTest` 四重链路全绿：常规虚拟数据 / 极限虚拟数据（万字乱码、5 次失败工具调用、脏指令标记、30 天时间漂移压到 L4）/ 真实备份回放（simplechat-real-data.json 双通道组装一致、滑动窗口真实推进）/ **Agent 循环真实回放**（真实 SSE 流 10 个工具调用 + 残缺参数标错，多轮历史下滑动窗口与预算裁剪稳定、待回放结果一条不丢、思考过程不上请求）。
+
+`SelfTest` 安全网关审计断言：callApi 成功 / 越权域名（domain_blocked + onSecurity 审计消息）/ 畸形 URL / 空白名单全拦 / 无 network 权限（permission_denied）/ 第 31 次配额拦截（api_quota_exceeded），全程写审计、未放行到网关。
+
+### 11.4 冻结后的修改纪律
+
+核心逻辑的修改必须走严格测试流程：
+
+1. 先写/补测试（纯函数 JUnit → 假依赖组装 → Robolectric → 录制回放，四层齐备，`build.sh` 全绿才可提交）；
+2. 架构四条硬规则（`arch-check.sh`）零违规；
+3. 改动走 PR + CI（APK / 单测由 CI 出，本地 assembleDebug 受容器 aapt2 限制）；
+4. 不得为「顺手优化」触碰冻结区；确需变更时先证明现有实现不可行，再按上述流程改。

@@ -59,6 +59,7 @@ import mychat.framework.hook.ModulePackage
 import mychat.framework.hook.ModuleRegistry
 import mychat.framework.hook.ModuleSource
 import mychat.framework.hook.SessionData
+import mychat.framework.port.HttpGateway
 import mychat.framework.json.JsonValue
 import mychat.framework.json.parseJson
 import java.io.File
@@ -391,6 +392,114 @@ private fun bridgeTests() {
         notImpl = true
     }
     check("bridge: 未实现的能力抛异常", notImpl)
+    // ── callApi：权限 / 域名白名单 / 防刷配额，全程写审计 ──
+    val netPkg = ModulePackage(
+        manifest = ModuleManifest(
+            "netmod", "netmod",
+            permissions = listOf("network"),
+            allowedDomains = listOf("api.example.com"),
+        ),
+        body = "",
+        scripts = mapOf("main.js" to "x"),
+        references = emptyMap(),
+    )
+    val gatewayCalls = mutableListOf<String>()
+    val gateway = object : HttpGateway {
+        override fun callApi(
+            moduleId: String,
+            url: String,
+            method: String,
+            headers: Map<String, String>,
+            body: String?,
+        ): String {
+            gatewayCalls += url
+            return "OK:$moduleId"
+        }
+    }
+    val secMessages = mutableListOf<String>()
+    val netBridge = GatedHostBridge(
+        netPkg, sourceOf(netPkg), audit, { null },
+        httpGateway = gateway, onSecurity = { secMessages += it },
+    )
+
+    eq("bridge: callApi 成功", "OK:netmod", netBridge.callApi("https://api.example.com/v1", "GET", emptyMap(), null))
+    check("bridge: callApi 成功写审计", audit.snapshot().last().ok)
+    eq("bridge: 网关恰好收到一次", 1, gatewayCalls.size)
+
+    var blocked = false
+    try {
+        netBridge.callApi("https://evil.com/x", "GET", emptyMap(), null)
+    } catch (e: SecurityException) {
+        blocked = true
+    }
+    check("bridge: 越权域名抛 SecurityException", blocked)
+    eq("bridge: 越权写 domain_blocked", "domain_blocked", audit.snapshot().last().error)
+    check("bridge: 越权触发 onSecurity 审计消息", secMessages.any { it.contains("越权请求域名") })
+    eq("bridge: 越权请求未到网关", 1, gatewayCalls.size)
+
+    var malformed = false
+    try {
+        netBridge.callApi("notaurl", "GET", emptyMap(), null)
+    } catch (e: SecurityException) {
+        malformed = true
+    }
+    check("bridge: 畸形 URL 按阻断处理", malformed)
+
+    val emptyDomainPkg = ModulePackage(
+        manifest = ModuleManifest("ed", "ed", permissions = listOf("network")),
+        body = "", scripts = mapOf("main.js" to "x"), references = emptyMap(),
+    )
+    val edBridge = GatedHostBridge(emptyDomainPkg, sourceOf(emptyDomainPkg), audit, { null }, httpGateway = gateway)
+    var emptyBlocked = false
+    try {
+        edBridge.callApi("https://api.example.com/x", "GET", emptyMap(), null)
+    } catch (e: SecurityException) {
+        emptyBlocked = true
+    }
+    check("bridge: 空白名单全拦（含合法域名）", emptyBlocked)
+
+    val noPermPkg = ModulePackage(
+        manifest = ModuleManifest("np", "np", permissions = emptyList()),
+        body = "", scripts = mapOf("main.js" to "x"), references = emptyMap(),
+    )
+    val npBridge = GatedHostBridge(noPermPkg, sourceOf(noPermPkg), audit, { null }, httpGateway = gateway)
+    var denied = false
+    try {
+        npBridge.callApi("https://api.example.com/x", "GET", emptyMap(), null)
+    } catch (e: HostException) {
+        denied = true
+    }
+    check("bridge: 无 network 权限抛异常", denied)
+    eq("bridge: 无权限写 permission_denied", "permission_denied", audit.snapshot().last().error)
+
+    val quotaCalls = mutableListOf<String>()
+    val quotaBridge = GatedHostBridge(
+        netPkg, sourceOf(netPkg), audit, { null },
+        httpGateway = object : HttpGateway {
+            override fun callApi(
+                moduleId: String,
+                url: String,
+                method: String,
+                headers: Map<String, String>,
+                body: String?,
+            ): String {
+                quotaCalls += url
+                return "OK"
+            }
+        },
+    )
+    repeat(30) { quotaBridge.callApi("https://api.example.com/v1", "GET", emptyMap(), null) }
+    eq("bridge: 配额内 30 次全部放行", 30, quotaCalls.size)
+    var apiQuotaHit = false
+    try {
+        quotaBridge.callApi("https://api.example.com/v1", "GET", emptyMap(), null)
+    } catch (e: HostException) {
+        apiQuotaHit = true
+    }
+    check("bridge: 第 31 次 callApi 拦截", apiQuotaHit)
+    eq("bridge: callApi 配额写审计", "api_quota_exceeded", audit.snapshot().last().error)
+    eq("bridge: 配额外请求未到网关", 30, quotaCalls.size)
+
 }
 
 // ---------- dispatcher ----------
