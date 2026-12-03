@@ -211,7 +211,11 @@ class ChatViewModel(
 
     /** 启用模块声明的工具（Agent Loop 侧）：framework JsonValue → kotlinx FunctionDefinitionDto。 */
     private val moduleToolDefs: List<FunctionDefinitionDto> by lazy {
-        moduleToolDefinitions(stored.enabledModules)
+        val defs = moduleToolDefinitions(stored.enabledModules)
+        if (BuildConfig.DEBUG) {
+            com.simplechat.app.log.UsageLog.record("module:tools count=" + defs.size)
+        }
+        defs
     }
     /** 工具名 → 模块 id（只含启用模块声明的工具）。 */
     private val moduleToolOwner: Map<String, String> by lazy {
