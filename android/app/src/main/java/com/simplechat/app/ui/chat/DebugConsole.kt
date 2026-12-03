@@ -122,6 +122,12 @@ fun DebugConsolePanel(vm: ChatViewModel, onDismissRequest: () -> Unit) {
                 }
 
                 HorizontalDivider()
+                SectionLabel("模块引擎")
+                vm.debugModuleEngines().forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+
+                HorizontalDivider()
                 SectionLabel("UI 展现预览")
                 DebugAction("UI 预览模式：${previewLabel(vm.uiPreviewMode)}") {
                     cyclePreviewMode()

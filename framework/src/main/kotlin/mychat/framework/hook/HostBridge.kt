@@ -2,22 +2,34 @@ package mychat.framework.hook
 
 import mychat.framework.json.JsonValue
 import mychat.framework.json.parseJson
+import mychat.framework.port.HostToastPort
+import mychat.framework.port.HttpGateway
 
-/** 模块只能通过 host 拿能力；拿不到文件系统、registry 或 API Key。 */
-fun interface HostBridge {
+/**
+ * 模块只能通过 host 拿能力；拿不到文件系统、registry 或 API Key。
+ *
+ * 能力按 manifest.permissions 动态暴露：无权限的方法在沙箱里是 undefined，
+ * 调用即抛异常（fail-open 由调用方决定是否吞掉）。
+ */
+interface HostBridge {
     /** 同步调用 —— 模块无法 await。 */
     fun requestLocalAction(action: String, payloadJson: String): String
+
+    /** UI 能力：弹 Toast。未声明 ui_toast 权限时调用抛 HostException。 */
+    fun showToast(message: String)
+
+    /**
+     * 网络能力：经 App 层 OkHttp 发起真实请求，返回响应体纯文本。
+     * 未声明 network 权限，或域名不在 allowed_domains 内，抛 SecurityException。
+     */
+    fun callApi(url: String, method: String, headers: Map<String, String>, body: String?): String
 }
 
 fun interface HostBridgeFactory {
     fun create(pkg: ModulePackage): HostBridge
 }
 
-/**
- * JS 模块执行器。ref 形如 `pkg_id/script/main.js` 或只给 `pkg_id`。
- * 必须同步返回：沙箱实现（WebView / J2V8）自己负责把异步桥接成阻塞，
- * 否则模块里的 .trim() 之类会在 Promise 上炸掉。
- */
+/** JS 模块执行器。ref 形如 `pkg_id/script/main.js` 或只给 `pkg_id`。 */
 fun interface JsExecutor {
     fun execute(scriptRef: String, inputJson: String, host: HostBridge): String?
 }
@@ -58,7 +70,10 @@ class GatedHostBridge(
     private val audit: AuditLog,
     private val sessionData: () -> SessionData?,
     private val clock: () -> String = { java.time.Instant.now().toString() },
-    private val now: () -> Long = { System.currentTimeMillis() }
+    private val now: () -> Long = { System.currentTimeMillis() },
+    private val httpGateway: HttpGateway = NO_GATEWAY,
+    private val toast: HostToastPort = NO_TOAST,
+    private val onSecurity: (String) -> Unit = {}
 ) : HostBridge {
 
     private val used = HashMap<String, Int>()
@@ -105,6 +120,39 @@ class GatedHostBridge(
         }
     }
 
+    override fun showToast(message: String) {
+        if (!pkg.manifest.permissions.contains(PERM_UI_TOAST)) {
+            throw fail("ui_toast", "permission_denied", "permission_denied: ui_toast")
+        }
+        ok("ui_toast")
+        toast.showToast(message)
+    }
+
+    override fun callApi(url: String, method: String, headers: Map<String, String>, body: String?): String {
+        if (!pkg.manifest.permissions.contains(PERM_NETWORK)) {
+            throw fail("network", "permission_denied", "permission_denied: network")
+        }
+        val domain = extractDomain(url)
+        if (domain == null || !pkg.manifest.allowedDomains.contains(domain)) {
+            val msg = "[Security] 模块 ${pkg.id} 越权请求域名 $domain，已阻断！"
+            audit.record(AuditEntry(pkg.id, "network", false, "domain_blocked", now(), domain))
+            onSecurity(msg)
+            throw SecurityException("domain_blocked: $domain")
+        }
+        ok("network")
+        return httpGateway.callApi(pkg.id, url, method, headers, body)
+    }
+
+    /** "https://api.example.com/v1" → "api.example.com"。解析失败返回 null（按阻断处理）。 */
+    private fun extractDomain(url: String): String? {
+        val idx = url.indexOf("://")
+        if (idx < 0) return null
+        val rest = url.substring(idx + 3)
+        val end = rest.indexOf('/').takeIf { it >= 0 } ?: rest.length
+        val host = rest.substring(0, end).trim()
+        return host.takeIf { it.isNotEmpty() }
+    }
+
     private fun ok(action: String, target: String? = null) {
         audit.record(AuditEntry(pkg.id, action, true, null, now(), target))
     }
@@ -130,13 +178,38 @@ class GatedHostBridge(
         /** 只能读这一个文件，别的 reference / script 一律不给。 */
         const val SKILL_FILE = "SKILL.md"
 
+        const val PERM_UI_TOAST = "ui_toast"
+        const val PERM_NETWORK = "network"
+
+        /** 未注入网关时：模块不该走到这里（权限闸门先拦），走到即配置错误。 */
+        private object NO_GATEWAY : HttpGateway {
+            override fun callApi(
+                moduleId: String,
+                url: String,
+                method: String,
+                headers: Map<String, String>,
+                body: String?
+            ): String = error("http_gateway_not_installed: $moduleId $url")
+        }
+
+        private object NO_TOAST : HostToastPort {
+            override fun showToast(message: String) {}
+        }
+
         fun factory(
             source: ModuleSource,
             audit: AuditLog,
             sessionData: () -> SessionData?,
-            clock: () -> String = { java.time.Instant.now().toString() }
+            clock: () -> String = { java.time.Instant.now().toString() },
+            httpGateway: HttpGateway = NO_GATEWAY,
+            toast: HostToastPort = NO_TOAST,
+            onSecurity: (String) -> Unit = {}
         ): HostBridgeFactory = HostBridgeFactory { pkg ->
-            GatedHostBridge(pkg, source, audit, sessionData, clock)
+            GatedHostBridge(
+                pkg, source, audit, sessionData, clock,
+                { System.currentTimeMillis() },
+                httpGateway, toast, onSecurity
+            )
         }
     }
 }

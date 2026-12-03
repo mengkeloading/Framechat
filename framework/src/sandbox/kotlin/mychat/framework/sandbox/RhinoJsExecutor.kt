@@ -56,11 +56,23 @@ class RhinoJsExecutor(
             val scope = ctx.initSafeStandardObjects()
             // 模块依赖的全局：semantics 与 demo 的 js/module/modulekit.js 一致
             ctx.evaluateString(scope, prelude(), "modulekit", 1, null)
-            val wrapper = "(function (inputJson, host) {\n" +
-                "var fetch=undefined, XMLHttpRequest=undefined, localStorage=undefined,\n" +
-                "    document=undefined, window=undefined, require=undefined, importScripts=undefined;\n" +
-                "return ($script)(inputJson, host);\n" +
-                "})"
+            // host 按权限动态生成：无权限的能力不定义（JS 侧 undefined）。
+            // 包装对象的方法显式转发到原始 Java host（this 绑定在转发里保持正确）。
+            val wrapper = buildString {
+                append("(function (inputJson, __rawHost) {\n")
+                append("var fetch=undefined, XMLHttpRequest=undefined, localStorage=undefined,\n")
+                append("    document=undefined, window=undefined, require=undefined, importScripts=undefined;\n")
+                append("var host = { requestLocalAction: function (a, p) { return __rawHost.requestLocalAction(a, p); }")
+                if (pkg.manifest.permissions.contains(PERM_UI_TOAST)) {
+                    append(", showToast: function (m) { return __rawHost.showToast(m); }")
+                }
+                if (pkg.manifest.permissions.contains(PERM_NETWORK)) {
+                    append(", callApi: function (u, m, h, b) { return __rawHost.callApi(u, m, h, b); }")
+                }
+                append(" };\n")
+                append("return ($script)(inputJson, host);")
+                append("\n})")
+            }
             val fn = ctx.evaluateString(scope, wrapper, file, 1, null) as? Function
                 ?: throw IllegalStateException("module_not_a_function: $scriptRef")
             val result = fn.call(
@@ -149,6 +161,8 @@ class RhinoJsExecutor(
     companion object {
         const val DEFAULT_TIMEOUT_MS = 3000L
         const val ENGINE_JS = "js"
+        const val PERM_UI_TOAST = "ui_toast"
+        const val PERM_NETWORK = "network"
         private const val INSTRUCTION_CHECK_INTERVAL = 10_000
         private const val SKILL_FILE = "SKILL.md"
 

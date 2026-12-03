@@ -11,7 +11,9 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.bridge.AssetModuleTree
 import com.simplechat.app.hook.HookRouter
 import com.simplechat.app.hook.OnlineRouterSelector
+import com.simplechat.app.hook.WebViewModuleExecutor
 import com.simplechat.app.bridge.OnnxTextEmbedder
+import com.simplechat.app.net.ModuleHttpGateway
 import mychat.framework.sandbox.NoopExecutor
 import mychat.framework.sandbox.PythonExecutor
 import mychat.framework.butler.ButlerManager
@@ -26,6 +28,8 @@ import mychat.framework.butler.SemanticButler
 import mychat.framework.butler.SingleModelRouter
 import mychat.framework.hook.HookRunner
 import mychat.framework.hook.ModuleRegistry
+import mychat.framework.port.HostToastPort
+import mychat.framework.port.HttpGateway
 import mychat.framework.sandbox.RhinoJsExecutor
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.net.ChatApi
@@ -107,6 +111,15 @@ class App : Application() {
                     )
                 }
 
+            // 引擎与权限声明：没有 engine= / perms= 行就是没解析到
+            modules.registry.all()
+                .forEach {
+                    com.simplechat.app.log.UsageLog.record(
+                        "engine=" + it.id + ":" + it.manifest.engine +
+                            " perms=" + it.manifest.permissions.joinToString("|")
+                    )
+                }
+
             // 扫描问题（含重复前缀）逐条写日志
             modules.problems.forEach { com.simplechat.app.log.UsageLog.record("problem=" + it) }
             modules.infos.forEach { com.simplechat.app.log.UsageLog.record("info=" + it) }
@@ -170,6 +183,13 @@ class App : Application() {
                 container.settingsStore.migrateApiProfiles()
             }.onFailure { android.util.Log.w("SimpleChat/Settings", "Configuration migration failed: ${it.javaClass.simpleName}") }
         }
+    }
+}
+
+/** 模块 Toast 能力：真实弹窗由 App 层实现。 */
+class AppToastPort(private val app: android.content.Context) : HostToastPort {
+    override fun showToast(message: String) {
+        android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -269,6 +289,11 @@ class AppContainer(private val app: Application) {
      */
     val moduleRegistry by lazy { ModuleRegistry.scan(AssetModuleTree(app.assets, "modules")) }
 
+    /** 模块网络网关：真实 OkHttp（白名单已在 framework 侧过完）。 */
+    val moduleHttpGateway: HttpGateway by lazy {
+        ModuleHttpGateway(httpClient)
+    }
+
     /** 钩子入口：每轮新建 dispatcher，traces 由它累积。 */
     val hookRunner by lazy {
         HookRunner(
@@ -278,6 +303,7 @@ class AppContainer(private val app: Application) {
                     RhinoJsExecutor(moduleRegistry.registry),
                     PythonExecutor(),
                     NoopExecutor,
+                    WebViewModuleExecutor(app),
                 )
             ),
             onFormatCheck = { result ->
@@ -289,7 +315,12 @@ class AppContainer(private val app: Application) {
             },
             onDebug = { line ->
                 if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(line)
-            }
+            },
+            httpGateway = moduleHttpGateway,
+            toast = AppToastPort(app),
+            onSecurity = { msg ->
+                if (BuildConfig.DEBUG) com.simplechat.app.log.UsageLog.record(msg)
+            },
         )
     }
 

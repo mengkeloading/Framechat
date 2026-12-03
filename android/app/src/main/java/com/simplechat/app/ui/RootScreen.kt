@@ -170,6 +170,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
             saveIconVariant = { container.settingsStore.setIconVariant(it) },
             sessionState = container.sessionState,
             circuitBreaker = container.circuitBreaker,
+            moduleSource = container.moduleRegistry.registry,
         ),
     )
     val historyViewModel: HistoryViewModel = history ?: viewModel(

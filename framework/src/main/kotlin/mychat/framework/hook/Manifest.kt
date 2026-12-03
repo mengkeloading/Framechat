@@ -119,7 +119,14 @@ data class ModuleManifest(
     /** 可选的「必须这样做」清单，注入时渲染成【要求】节。 */
     val requires: List<String> = emptyList(),
     /** 执行引擎：js（默认）/ py / none。缺失或空值都当 js。 */
-    val engine: String = "js"
+    val engine: String = "js",
+    /**
+     * 模块申请的宿主能力（ui_toast / network / clipboard）。
+     * 未声明的能力在 host 上表现为 undefined，调用即抛 HostException。
+     */
+    val permissions: List<String> = emptyList(),
+    /** network 权限下的域名白名单（仅 scheme://host 精确匹配）。空 = 拒绝所有网络请求。 */
+    val allowedDomains: List<String> = emptyList()
 ) {
     /** phase 用 "input" / "output"，与 MODULE.md 里的写法一致。 */
     fun handles(phase: String): Boolean = hooks.contains(phase)
@@ -156,7 +163,10 @@ data class ModuleManifest(
                     ?: parseInlineList(fm.scalars["constraints"]),
                 forbid = fm.lists["forbid"] ?: parseInlineList(fm.scalars["forbid"]),
                 requires = fm.lists["require"] ?: parseInlineList(fm.scalars["require"]),
-                engine = fm.scalars["engine"]?.takeIf { it.isNotBlank() } ?: "js"
+                engine = fm.scalars["engine"]?.takeIf { it.isNotBlank() } ?: "js",
+                permissions = fm.lists["permissions"] ?: parseInlineList(fm.scalars["permissions"]),
+                allowedDomains = fm.lists["allowed_domains"]
+                    ?: parseInlineList(fm.scalars["allowed_domains"])
             )
         }
 

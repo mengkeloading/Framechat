@@ -154,6 +154,8 @@ class ChatViewModel(
     private val saveIconVariant: (suspend (String) -> Unit)? = null,
     private val sessionState: com.simplechat.app.data.session.SessionState? = null,
     private val circuitBreaker: com.simplechat.app.data.session.CircuitBreaker? = null,
+    /** 模块表（Dev Console 引擎清单用）；未注入时为空。 */
+    private val moduleSource: mychat.framework.hook.ModuleSource? = null,
     private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
 
@@ -172,6 +174,14 @@ class ChatViewModel(
         repository.saveConversationWallpaper(id, wallpaper)
 
     val messages = mutableStateListOf<UiMessage>()
+
+    /** Dev Console「模块引擎」区：各模块声明的引擎与权限。 */
+    fun debugModuleEngines(): List<String> =
+        moduleSource?.all()?.map { pkg ->
+            pkg.id + ": engine=" + pkg.manifest.engine +
+                " perms=[" + pkg.manifest.permissions.joinToString(",") + "]" +
+                " domains=[" + pkg.manifest.allowedDomains.joinToString(",") + "]"
+        } ?: emptyList()
 
     // ── UI 骨架 mock 状态（假数据，不接业务逻辑）──────────────
     /** 假技能名（输入栏「模式切换」弹窗用）。 */
@@ -4578,6 +4588,7 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
             saveIconVariant: (suspend (String) -> Unit)? = null,
             sessionState: com.simplechat.app.data.session.SessionState? = null,
             circuitBreaker: com.simplechat.app.data.session.CircuitBreaker? = null,
+            moduleSource: mychat.framework.hook.ModuleSource? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val state = createSavedStateHandle()
@@ -4586,7 +4597,7 @@ private fun stripTimelineMarkers(blocks: List<ReplyBlock>): List<ReplyBlock> =
                     hookRunner, hookRouter, tagMemory, inputStorage, consolidator, memoryDump,
                     memoryDirectory, expandResolver, userProfile, saveUserProfile,
                     personaEnabled, savePersonaEnabled,
-                    readIconVariant, saveIconVariant, sessionState, circuitBreaker, state
+                    readIconVariant, saveIconVariant, sessionState, circuitBreaker, moduleSource, state
                 ).also { viewModel ->
                     state.get<String>(ActiveConversationStateKey)?.let { viewModel.openConversation(it) }
                 }

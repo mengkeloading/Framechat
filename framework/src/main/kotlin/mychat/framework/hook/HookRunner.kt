@@ -1,6 +1,8 @@
 package mychat.framework.hook
 
 import mychat.framework.entity.InputReport
+import mychat.framework.port.HostToastPort
+import mychat.framework.port.HttpGateway
 import mychat.framework.port.InputStoragePort
 
 /**
@@ -20,6 +22,12 @@ class HookRunner(
     private val onDebug: ((String) -> Unit)? = null,
     /** A 侧输入明细存储端口（依赖倒置；未注入时 recordProcessingIfNeeded 为空操作）。 */
     private val inputStorage: InputStoragePort? = null,
+    /** 模块网络请求的网关（真实 OkHttp 由 App 层注入；测试用默认 no-op）。 */
+    private val httpGateway: HttpGateway = NO_GATEWAY,
+    /** 模块 Toast 能力（App 层注入）。 */
+    private val toast: HostToastPort = NO_TOAST,
+    /** 越权阻断回调（App 层写 Dev Console 日志）。 */
+    private val onSecurity: (String) -> Unit = {},
 ) {
 
     /** 兼容入口：只给一个 JsExecutor 时，等价于只注册了 js 引擎。 */
@@ -29,14 +37,14 @@ class HookRunner(
         audit: AuditLog = AuditLog(),
         maxInvokeDepth: Int = 3,
         onFormatCheck: ((FormatCheckResult) -> Unit)? = null,
-        onDebug: ((String) -> Unit)? = null
+        onDebug: ((String) -> Unit)? = null,
     ) : this(
         source = source,
         executors = ExecutorRegistry(listOf(JsExecutorAdapter(executor))),
         audit = audit,
         maxInvokeDepth = maxInvokeDepth,
         onFormatCheck = onFormatCheck,
-        onDebug = onDebug
+        onDebug = onDebug,
     )
 
     private val traceLog = mutableListOf<Trace>()
@@ -200,6 +208,20 @@ class HookRunner(
 
     private companion object {
         val FORMAT_HEADINGS = listOf("输出格式", "输出结构")
+
+        private object NO_GATEWAY : HttpGateway {
+            override fun callApi(
+                moduleId: String,
+                url: String,
+                method: String,
+                headers: Map<String, String>,
+                body: String?
+            ): String = error("http_gateway_not_installed: $moduleId $url")
+        }
+
+        private object NO_TOAST : HostToastPort {
+            override fun showToast(message: String) {}
+        }
     }
 
     /**
@@ -232,7 +254,10 @@ class HookRunner(
             bridges = GatedHostBridge.factory(
                 source = source,
                 audit = audit,
-                sessionData = { SessionData(session, history) }
+                sessionData = { SessionData(session, history) },
+                httpGateway = httpGateway,
+                toast = toast,
+                onSecurity = onSecurity,
             ),
             maxInvokeDepth = maxInvokeDepth,
             onFormatCheck = onFormatCheck,
